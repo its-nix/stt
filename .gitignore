@@ -1,0 +1,17 @@
+data/
+.env
+.env.*
+!.env.example
+node_modules/
+__pycache__/
+*.pyc
+*.tar.gz
+*.b64
+caddy-data/
+caddy-config/
+docs/screenshots/
+*.sqlite
+*.sqlite-*
+*.db
+*.pem
+*.key

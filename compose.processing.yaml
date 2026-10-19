@@ -1,0 +1,43 @@
+services:
+  worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      DATA_DIR: /data
+      HF_HOME: /models/hf
+      HF_HUB_CACHE: /models/hf/hub
+      OLLAMA_URL: http://ollama:11434
+      SUMMARY_MODEL: qwen3.5:4b-q4_K_M
+      DIARIZATION_MODELS: /models/diarization
+    volumes:
+      - ./data:/data
+      - /opt/nix-stt-models/hf:/models/hf
+      - /opt/nix-stt-models/diarization:/models/diarization:ro
+    mem_limit: 3800m
+    cpus: 1.5
+    depends_on:
+      - portal
+      - ollama
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    environment:
+      OLLAMA_MAX_LOADED_MODELS: 1
+      OLLAMA_NUM_PARALLEL: 1
+    volumes:
+      - /opt/nix-stt-models/ollama:/root/.ollama
+    mem_limit: 4200m
+    cpus: 1.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"

@@ -1,0 +1,175 @@
+import json
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import processor as p
+
+UID = '12345678-1234-4234-8234-123456789abc'
+
+
+class WorkerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(dir=Path(__file__).parent)
+        self.root = Path(self.tmp.name)
+        self.db = sqlite3.connect(self.root / 'nix.sqlite')
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript('CREATE TABLE uploads(id TEXT PRIMARY KEY,size INTEGER,status TEXT,created TEXT);'
+                             'CREATE TABLE jobs(upload_id TEXT PRIMARY KEY,state TEXT,error TEXT,updated TEXT);')
+        self.db.execute('INSERT INTO uploads VALUES(?,3,\'ready\',\'2026-01-01\')', (UID,))
+        self.db.execute('INSERT INTO jobs VALUES(?,\'queued\',NULL,\'2026-01-01\')', (UID,))
+        self.db.commit()
+
+    def tearDown(self):
+        self.db.close()
+        self.tmp.cleanup()
+
+    def test_claim_is_exclusive_and_restart_recovers(self):
+        self.assertEqual(p.claim(self.db)['id'], UID)
+        peer = sqlite3.connect(self.root / 'nix.sqlite')
+        peer.row_factory = sqlite3.Row
+        try:
+            self.assertIsNone(p.claim(peer))
+        finally:
+            peer.close()
+        self.db.close()
+        self.db = sqlite3.connect(self.root / 'nix.sqlite')
+        self.db.row_factory = sqlite3.Row
+        p.recover(self.db)
+        self.assertEqual(p.claim(self.db)['id'], UID)
+
+    def test_not_ready_is_never_claimed(self):
+        self.db.execute("UPDATE uploads SET status='uploading'")
+        self.db.commit()
+        self.assertIsNone(p.claim(self.db))
+
+    def test_source_rejects_traversal_size_and_symlink(self):
+        (self.root / 'uploads').mkdir()
+        with self.assertRaises(ValueError):
+            p.source_file(self.root, {'id': '../evil', 'size': 3})
+        (self.root / 'uploads' / (UID + '.audio')).write_bytes(b'ab')
+        with self.assertRaises(ValueError):
+            p.source_file(self.root, {'id': UID, 'size': 3})
+        (self.root / 'uploads' / (UID + '.audio')).write_bytes(b'abc')
+        self.assertTrue(p.source_file(self.root, {'id': UID, 'size': 3}).is_file())
+        with patch.object(Path, 'is_symlink', return_value=True), self.assertRaises(ValueError):
+            p.source_file(self.root, {'id': UID, 'size': 3})
+
+    def test_atomic_write_failure_preserves_previous_result(self):
+        target = self.root / 'result.json'
+        p.atomic_json(target, {'revision': 1})
+        with patch.object(p.os, 'replace', side_effect=OSError('disk error')):
+            with self.assertRaises(OSError):
+                p.atomic_json(target, {'revision': 2})
+        self.assertEqual(json.loads(target.read_text())['revision'], 1)
+        self.assertEqual(list(self.root.glob('*.tmp')), [])
+
+    def test_summary_rejects_missing_or_unknown_citations(self):
+        base = {'overview': 'meeting', 'decisions': [], 'tasks': [], 'questions': []}
+        for refs in [[], ['s9999']]:
+            with self.assertRaises(ValueError):
+                p.validate_summary({**base, 'decisions': [{'text': 'do it', 'segment_ids': refs}]}, {'s0001'})
+        valid = p.validate_summary({**base, 'tasks': [{'text': 'do it', 'owner': None, 'due': None,
+                                                      'segment_ids': ['s0001']}]}, {'s0001'})
+        self.assertIsNone(valid['tasks'][0]['owner'])
+        normalized = p.validate_summary({**base,
+            'decisions':[{'text':'לא התקבלה החלטה לגבי אלגואה','segment_ids':['s0001']},{'text':'התקציב עדיין לא אושר','segment_ids':['s0001']}],
+            'tasks':[{'text':'בדיקה','owner':'דובר 2','due':None,'segment_ids':['s0001']}]}, {'s0001'})
+        self.assertEqual(normalized['decisions'], [])
+        self.assertIsNone(normalized['tasks'][0]['owner'])
+
+    def test_overlap_requires_simultaneous_distinct_speakers(self):
+        segments = [{'start': 0, 'end': 4, 'speaker': None, 'overlap': False}]
+        p.assign_speakers(segments, [(0, 2, 0), (2, 4, 1)])
+        self.assertFalse(segments[0]['overlap'])
+        self.assertIsNone(segments[0]['speaker'])
+        p.assign_speakers(segments, [(0, 4, 0), (1, 2, 1)])
+        self.assertTrue(segments[0]['overlap'])
+
+    def test_transcript_survives_optional_stage_failures(self):
+        (self.root / 'uploads').mkdir()
+        (self.root / 'uploads' / (UID + '.audio')).write_bytes(b'abc')
+        def fake_stage(stage, source, output):
+            if stage == '--diarize':
+                raise RuntimeError('models missing')
+            p.atomic_json(output, {'duration': 2, 'segments': [{'id': 's0001', 'start': 0,
+                'end': 2, 'text': 'hello', 'speaker': None, 'overlap': False}]})
+        upload = p.claim(self.db)
+        with patch.object(p, 'subprocess_stage', side_effect=fake_stage), \
+             patch.object(p, 'summarize', side_effect=ValueError('bad citations')), \
+             self.assertLogs('nix.worker', level='WARNING'):
+            p.process(self.db, self.root, upload)
+        result = json.loads((self.root / 'results' / (UID + '.json')).read_text(encoding='utf-8'))
+        self.assertEqual(result['segments'][0]['text'], 'hello')
+        self.assertIsNone(result['segments'][0]['speaker'])
+        self.assertEqual(result['summary_method'], 'unavailable')
+        self.assertEqual(result['summary']['tasks'], [])
+        self.assertEqual(self.db.execute('SELECT state FROM jobs').fetchone()[0], 'failed')
+
+    def test_summary_batches_preserve_all_source_ids(self):
+        segments = [{'id': f's{i:04}', 'text': 'a' * 1000, 'speaker': None} for i in range(20)]
+        seen = []
+        calls = []
+        def fake_summary(data, ids, *, opening=None):
+            calls.append((data, ids, opening))
+            if data and 'id' in data[0]:
+                seen.extend(x['id'] for x in data)
+            return p.empty_summary('short')
+        with patch.object(p, 'ollama_summary', side_effect=fake_summary):
+            summary = p.summarize(segments)
+        self.assertEqual(seen, [x['id'] for x in segments])
+        self.assertEqual(summary['status'], 'draft')
+        self.assertGreater(len(calls), 5)  # Map batches and at least one reduction.
+        self.assertTrue(all(opening == ' '.join(s['text'] for s in segments[:3])[:500]
+                            for _, _, opening in calls))
+        self.assertTrue(all(sum(len(json.dumps(item, ensure_ascii=False)) for item in data) <= 4500
+                            for data, _, _ in calls))
+
+    def test_summary_request_keeps_opening_separate_from_citable_batch(self):
+        opening = 'אז אנחנו ממשיכים בראשית פרק כא.'
+        batch = [{'id': 's0004', 'text': 'אזכור של פרק יז', 'speaker': None}]
+        captured = []
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+            def read(self):
+                return json.dumps({'message': {'content': json.dumps({
+                    **p.empty_summary('סקירה'),
+                    'tasks': [{'text': 'בדיקה', 'segment_ids': ['s0001']}]
+                })}}).encode()
+        def fake_open(request, **kwargs):
+            captured.append(json.loads(request.data))
+            return Response()
+        with patch.object(p.urllib.request, 'urlopen', side_effect=fake_open):
+            with self.assertRaisesRegex(ValueError, 'invalid source references'):
+                p.ollama_summary(batch, {'s0004'}, opening=opening + 'א' * 1000)
+        payload = json.loads(captured[0]['messages'][1]['content'])
+        self.assertEqual(payload['opening_context'], (opening + 'א' * 1000)[:500])
+        self.assertEqual(payload['source_data'], batch)
+        self.assertIn('chronological', captured[0]['messages'][0]['content'])
+
+    def test_exact_opening_reaches_maps_and_reductions_with_original_citations(self):
+        opening = 'אז אנחנו ממשיכים בראשית פרק כא.'
+        segments = [{'id': f's{i:04}', 'text': opening if i == 0 else 'אזכור של פרק יז ' + 'א' * 1100,
+                     'speaker': None} for i in range(12)]
+        calls = []
+        def fake_summary(data, ids, *, opening=None):
+            calls.append((data, ids, opening))
+            refs = [s['id'] for s in data] if 'id' in data[0] else [
+                ref for summary in data for item in summary['questions'] for ref in item['segment_ids']]
+            self.assertEqual(ids, set(refs))
+            return {**p.empty_summary('סקירה'),
+                    'questions': [{'text': 'שאלה פתוחה', 'segment_ids': refs}]}
+        with patch.object(p, 'ollama_summary', side_effect=fake_summary):
+            summary = p.summarize(segments)
+        self.assertTrue(all(anchor.startswith(opening) for _, _, anchor in calls))
+        self.assertTrue(any('overview' in data[0] for data, _, _ in calls))
+        self.assertEqual(summary['questions'][0]['segment_ids'], [s['id'] for s in segments])
+
+
+if __name__ == '__main__':
+    unittest.main()

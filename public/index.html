@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f4f7fa"><title>NIX — ארכיון הישיבות</title><link rel="preload" href="/fonts/Assistant-Variable.ttf" as="font" type="font/ttf" crossorigin><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
+<body>
+<header class="topbar"><a class="brand" href="/" aria-label="NIX, עמוד הבית" dir="ltr"><span class="brand-mark">NIX<span class="brand-dot"></span></span><small dir="rtl">מרחב ההקלטות של הצוות</small></a><div class="top-meta"><span class="pilot"><i></i> מרחב צוות משותף</span><button id="logout" class="text-button" hidden>יציאה</button></div></header>
+<main>
+<section id="login-view" class="login-layout">
+  <div class="intro"><p class="eyebrow">כל השיחות. מקום אחד.</p><h1>להיות בשיחה.<br>לחזור לכל מה שחשוב.</h1><p class="lead">ההקלטות, התמלולים והסיכומים של הצוות,<br>מסודרים לפי פרויקט ונגישים גם מהטלפון.</p><div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="intro-benefits"><span>העלאה פשוטה</span><span>תמלול וסיכום</span><span>זיכרון משותף</span></div></div>
+  <form id="login-form" class="panel login-panel"><span class="step-number">ברוכים הבאים ל־NIX</span><h2>נכנסים למרחב הצוות</h2><p class="muted">הזינו את קוד הכניסה שקיבלתם מהצוות.</p><label for="password">קוד כניסה</label><input id="password" type="password" autocomplete="current-password" required maxlength="256" placeholder="קוד הכניסה לצוות"><button class="primary" type="submit">כניסה למרחב <span aria-hidden="true">←</span></button><p id="login-error" class="error" role="alert"></p><p class="fine-print">כל חברי הצוות יכולים לראות את כל הפרויקטים וההקלטות.</p></form>
+</section>
+<section id="workspace" hidden>
+ <div class="workspace-heading"><div><p class="eyebrow">המרחב של הצוות</p><h1>ההקלטות של הצוות</h1><p class="muted">בוחרים פרויקט, מעלים הקלטה, וממשיכים משם.</p></div><span class="outline-tag"><i></i> הכל מסודר לפי פרויקט</span></div>
+ <div class="workspace-grid">
+  <aside class="projects panel"><div class="section-top"><h2>הפרויקטים</h2><button id="new-project" class="square-button" aria-label="יצירת פרויקט חדש">＋</button></div><nav id="project-list" aria-label="בחירת פרויקט"></nav><p class="fine-print">מרחב משותף.<br>כל הפרויקטים פתוחים לצוות.</p></aside>
+  <div class="main-column">
+   <section class="panel upload-panel"><div class="section-top"><div><span class="step-number">מוסיפים למרחב המשותף</span><h2 id="upload-heading">הקלטה חדשה</h2></div><span class="audio-icon" aria-hidden="true">↥</span></div>
+    <ol class="upload-steps" aria-label="שלבי הוספת הקלטה"><li><span>1</span> בוחרים פרויקט</li><li><span>2</span> מוסיפים שם וקובץ</li><li><span>3</span> מעלים ומתמללים</li></ol><form id="upload-form"><label for="meeting-title">איך קוראים לישיבה?</label><input id="meeting-title" required maxlength="160" placeholder="למשל: תכנון השבוע · PDM">
+    <label id="drop-zone" class="drop-zone" for="audio-file"><span class="upload-glyph" aria-hidden="true">↑</span><strong id="file-label">בחירת הקלטה מהטלפון או מהמחשב</strong><span id="file-detail">אפשר גם לגרור לכאן קובץ</span><span class="formats" dir="ltr">M4A · MP3 · WAV · AAC · OGG · OPUS · WEBM · MP4 · FLAC</span><input id="audio-file" type="file" accept=".m4a,.mp3,.wav,.aac,.ogg,.opus,.webm,.mp4,.flac,audio/*" class="file-input"></label>
+    <p id="resume-note" class="notice" hidden>יש העלאה שלא הסתיימה. בחרו שוב את הקובץ המקורי כדי להמשיך מהמקום שבו עצרתם.</p>
+    <div id="progress-area" hidden><div class="progress-label"><strong id="progress-text">מכינים את ההעלאה</strong><span id="progress-percent" dir="ltr">0%</span></div><progress id="upload-progress" max="100" value="0" aria-label="התקדמות ההעלאה"></progress><p id="progress-detail" class="muted"></p></div>
+    <p id="upload-message" role="status" aria-live="polite"></p><p id="upload-error" class="error" role="alert"></p>
+    <div class="upload-actions"><button id="upload-button" class="primary" type="submit">העלאת ההקלטה <span aria-hidden="true">←</span></button><button id="open-upload-guide" class="secondary" type="button" aria-haspopup="dialog" aria-controls="upload-guide-dialog">איך מקליטים ומעלים?</button><button id="pause-button" class="secondary" type="button" hidden>השהיית העלאה</button><button id="cancel-button" class="text-button" type="button" hidden>ביטול ההעלאה</button></div>
+    <p class="fine-print">עד 2GB להקלטה · בזמן ההעלאה השאירו את העמוד פתוח ואת המסך פעיל. שמרו את הקובץ המקורי בטלפון עד שווידאתם שיש גיבוי תקין.</p></form>
+   </section>
+   <section class="recordings" aria-labelledby="recordings-title"><div class="section-top"><h2><span id="recordings-title">הקלטות בפרויקט</span> <span id="recording-count" class="count">0</span></h2><div class="recordings-toolbar"><button id="trash-toggle" type="button" class="text-button">סל המחזור</button><button id="refresh" type="button" class="text-button">רענון ↻</button></div></div><div id="action-notice" class="action-notice" role="status" aria-live="polite" hidden><span id="action-notice-text"></span><button id="undo-delete" class="text-button" type="button">ביטול המחיקה</button></div><p id="recording-action-error" role="alert" class="error"></p><div id="recording-list"></div></section>
+   <section id="recording-detail" class="panel recording-detail" aria-labelledby="detail-title" hidden><div class="section-top"><div><span class="step-number">מרחב הישיבה</span><h2 id="detail-title">פרטי הישיבה</h2></div><button id="close-detail" class="text-button" type="button">סגירה ×</button></div><p id="detail-message" class="muted" role="status" aria-live="polite"></p><div class="result-launchers"><button id="open-summary" class="primary" type="button" aria-haspopup="dialog" aria-controls="result-dialog" disabled>פתיחת סיכום ←</button><button id="open-transcript" class="secondary" type="button" aria-haspopup="dialog" aria-controls="result-dialog" disabled>פתיחת תמלול והאזנה</button></div><p id="detail-review" class="muted"></p></section>
+   <div class="roadmap"><span class="mini-dot"></span><p><strong>מהקלטה לתמלול ולסיכום.</strong> העיבוד מתבצע בתור. כשהתוצאות מוכנות, פותחים את הישיבה, בודקים מול ההקלטה, עורכים ומאשרים את הסיכום. התוצאות האוטומטיות דורשות בדיקה אנושית.</p></div>
+  </div>
+ </div>
+</section>
+</main>
+<footer><span><strong dir="ltr">NIX</strong> · מרחב ההקלטות של הצוות</span><span>הקלטות היום. הידע של מחר.</span></footer>
+  <dialog id="upload-guide-dialog" class="recording-detail result-dialog upload-guide-dialog" aria-labelledby="upload-guide-title"><div class="result-dialog-header"><h2 id="upload-guide-title" tabindex="-1">מההקלטה בטלפון ועד ההעלאה</h2><button id="close-upload-guide" class="text-button" type="button" aria-label="סגירת מדריך ההעלאה">סגירה ×</button></div><div class="result-dialog-body upload-guide-content">
+   <p class="guide-intro">מקליטים בטלפון, מכינים קובץ ובוחרים אותו כאן. אפשר לבצע הכול מהטלפון — אין צורך להעביר למחשב.</p>
+   <details class="device-guide" open><summary>אייפון · הקלטה ושמירה ב״קבצים״</summary><ol>
+    <li>פתחו את <strong>תזכורות קוליות / Voice Memos</strong>. הניחו את הטלפון במקום שקט במרכז השולחן, בלי לכסות את המיקרופון, ולחצו על כפתור ההקלטה האדום.</li>
+    <li>בסיום לחצו על <strong>עצירה</strong>, ואם מופיע ״סיום / Done״ — לחצו עליו. ברשימת ההקלטות לחצו על שם ההקלטה ותנו שם שקל לזהות, למשל <bdi>PDM — תכנון שבועי — 19.10.2026</bdi>.</li>
+    <li>בחרו את ההקלטה, לחצו על <strong>שלוש הנקודות (…) ← שיתוף / Share</strong>.</li>
+    <li>אם מופיעות אפשרויות ייצוא, בחרו <strong>Rendered</strong> — קובץ שמע רגיל מסוג <bdi>M4A</bdi> — וסיימו. אין צורך להמיר פורמט.</li>
+    <li>בחלון השיתוף גללו ברשימת הפעולות ובחרו <strong>שמירה בקבצים / Save to Files</strong>.</li>
+    <li>בחרו <strong>ב־iPhone שלי / On My iPhone</strong> או <strong>iCloud Drive</strong>, ואז תיקייה שתזכרו. אפשר ליצור תיקייה בשם <bdi>NIX</bdi>.</li>
+    <li>בדקו שלקובץ יש שם ברור ולחצו <strong>שמירה / Save</strong>. זכרו באיזה מיקום ובאיזו תיקייה שמרתם.</li>
+    <li>אפשר לפתוח את אפליקציית <strong>קבצים / Files</strong>, להיכנס לאותה תיקייה ולוודא שההקלטה מופיעה וניתנת להשמעה. עכשיו אפשר לבחור אותה בפורטל, לפי השלבים בהמשך.</li>
+   </ol><p class="guide-tip"><strong>למה צריך את זה?</strong> הקלטה ב־Voice Memos לא מופיעה אוטומטית כקובץ שאפשר לבחור באתר. ״שמירה בקבצים״ שומרת עותק נגיש להעלאה; המקור נשאר באפליקציית ההקלטות.</p></details>
+   <details class="device-guide"><summary>סמסונג · הקלטה ואיתור הקובץ</summary><ol>
+    <li>פתחו <strong>רשמקול / Voice Recorder</strong>, הניחו את הטלפון ליד המשתתפים והתחילו להקליט.</li>
+    <li>בסיום לחצו <strong>עצירה</strong>, תנו להקלטה שם ברור עם הפרויקט והתאריך ולחצו <strong>שמירה / Save</strong>.</li>
+    <li>באפליקציית <strong>הקבצים שלי / My Files</strong> אפשר למצוא את ההקלטה בדרך כלל תחת <bdi>Internal storage → Recordings → Voice Recorder</bdi>, או בקטגוריית שמע. אפשר לבחור את הקובץ משם דרך הפורטל; לרוב אין צורך לייצא עותק נוסף.</li>
+   </ol><p class="muted">השמות והמיקום עשויים להשתנות לפי גרסת המכשיר ואפליקציית ההקלטה.</p></details>
+   <section class="guide-upload-steps" aria-labelledby="guide-portal-title"><h3 id="guide-portal-title">הקובץ מוכן? מעלים ל־NIX</h3><ol>
+    <li>פתחו את הפורטל בדפדפן בטלפון והיכנסו עם <strong>קוד הצוות</strong>.</li>
+    <li>בחרו את <strong>הפרויקט הרלוונטי</strong>. לפרויקט חדש לחצו על כפתור <strong>＋</strong> ליד ״הפרויקטים״, צרו אותו ובחרו בו.</li>
+    <li>מלאו את <strong>שם הישיבה</strong>. לחצו על <strong>בחירת הקלטה מהטלפון או מהמחשב</strong>. באייפון, אם מוצג תפריט, בחרו ״בחירת קובץ / Choose File״; בחלון ״קבצים״ לחצו ״עיון / Browse״, היכנסו למיקום ולתיקייה שבהם שמרתם ובחרו את ההקלטה לפי שמה. בסמסונג בחרו את קובץ השמע דרך בורר הקבצים.</li>
+    <li>ודאו ששם הקובץ הנכון מופיע ולחצו <strong>העלאת ההקלטה</strong>. בזמן ההעלאה השאירו את הדפדפן פתוח ואת המסך פעיל, עם חיבור אינטרנט יציב. אפשר להשהות ולהמשיך; להמשך העלאה שנקטעה בחרו שוב את אותו קובץ מקורי.</li>
+    <li>המתינו להודעה <strong>״ההקלטה נשמרה ונוספה לתור העיבוד״</strong>. מכאן העיבוד ממשיך בשרת ואפשר לסגור את העמוד. בהמשך פתחו את הישיבה ואת <strong>הסיכום</strong> או <strong>התמלול וההאזנה</strong>, ובדקו את התוצאה מול ההקלטה.</li>
+   </ol></section>
+   <p class="guide-tip"><strong>לא מוצאים את ההקלטה באייפון?</strong> חזרו ל־Voice Memos ובצעו ״שיתוף ← שמירה בקבצים״. בבחירה באתר היכנסו לאותו מיקום בדיוק — ״ב־iPhone שלי״ ו־iCloud Drive הם מיקומים שונים. קובץ ששמור ב־iCloud עשוי להידרש להורדה לפני העלאתו.</p>
+   <p class="muted">שמרו את ההקלטה המקורית בטלפון. הסיכום האוטומטי דורש בדיקה אנושית. שמות הכפתורים עשויים להשתנות מעט לפי שפת הטלפון וגרסת המערכת.</p>
+   <p class="guide-sources">הוראות היצרן: <a href="https://support.apple.com/guide/iphone/make-a-recording-iph4d2a39a3b/ios" target="_blank" rel="noopener noreferrer">הקלטה באייפון</a> · <a href="https://support.apple.com/en-us/108306" target="_blank" rel="noopener noreferrer">שמירת עותק בקבצים</a> · <a href="https://www.samsung.com/sg/support/mobile-devices/how-to-record-play-back-and-share-voice-recordings-on-your-samsung-galaxy-phone/" target="_blank" rel="noopener noreferrer">הקלטה בסמסונג</a></p>
+  </div></dialog>
+  <dialog id="result-dialog" class="recording-detail result-dialog" aria-labelledby="result-title"><div class="result-dialog-header"><h2 id="result-title" tabindex="-1">תוצאות הישיבה</h2><button id="close-result" class="text-button" type="button" aria-label="סגירת חלון התוצאות">סגירה ×</button></div><nav class="result-view-nav" aria-label="תצוגת הישיבה"><button id="show-summary" class="secondary" type="button" aria-pressed="true">סיכום</button><button id="show-transcript" class="secondary" type="button" aria-pressed="false">תמלול</button></nav><div class="result-player"><audio id="meeting-audio" controls preload="metadata" aria-label="האזנה להקלטת הישיבה"></audio><p id="result-message" class="muted" role="status" aria-live="polite"></p></div><div id="detail-body" class="result-dialog-body"></div></dialog>
+<dialog id="project-dialog"><form id="project-form"><span class="step-number">מרחב חדש לצוות</span><h2>יוצרים פרויקט</h2><label for="project-name">שם הפרויקט</label><input id="project-name" required maxlength="80" placeholder="למשל: אלגואה"><p id="project-error" class="error" role="alert"></p><div class="dialog-actions"><button class="primary" type="submit">יצירת פרויקט</button><button id="close-dialog" class="secondary" type="button">חזרה</button></div></form></dialog>
+</body></html>

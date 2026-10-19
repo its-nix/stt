@@ -1,0 +1,11 @@
+{
+    admin off
+}
+
+srv1316011.hstgr.cloud {
+    encode gzip
+    request_body {
+        max_size 5MB
+    }
+    reverse_proxy 127.0.0.1:8097
+}
