@@ -11,12 +11,15 @@ an automated test fixture, not a user recording. Benchmark screenshots contain
 only public-sample experiment results and were visually reviewed. No matching
 private-key or access-token patterns were found in the reviewed source files.
 
-## Remaining organization action
+## Organization Projects request withdrawn
+
+The user explicitly withdrew the Projects association request on 2026-10-19.
+No organization setting change or project-board creation is required.
 
 GitHub's repository settings explicitly state: "Projects are disabled for all
 repositories in the Nix organization." The checkbox is disabled and links to
 organization owners. Therefore the requested organization Projects association
-is not complete. An empty personal project created while inspecting GitHub's
+was not completed before withdrawal. An empty personal project created while inspecting GitHub's
 global New project flow was closed without adding any data; it is not the NIX
 project and is not linked to this repository.
 

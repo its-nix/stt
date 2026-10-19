@@ -19,7 +19,7 @@ for label,segments in [('explicit_outcomes',positive),('historical_narration',ne
     else:
         assert any('פיילוט' in item['text'] for item in result['decisions']), 'Missing explicit pilot decision'
         assert len(result['decisions'])==1, 'Undecided topic was misclassified as a decision'
-        assert any(item.get('owner')=='דנה' and 'ראשון' in (item.get('due') or '') for item in result['tasks']), 'Missing explicit owner/due'
+        assert not result['tasks'], 'Follow-up tasks must not be extracted'
         assert result['questions'], 'Missing explicitly open server question'
         assert all(not str(item.get('owner') or '').startswith('speaker') for item in result['tasks']), 'Anonymous voice label invented as owner'
 print('SUMMARY_ACCEPTANCE_PASSED',flush=True)

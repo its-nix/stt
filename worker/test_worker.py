@@ -11,6 +11,18 @@ UID = '12345678-1234-4234-8234-123456789abc'
 
 
 class WorkerTests(unittest.TestCase):
+    def test_new_model_summaries_do_not_extract_follow_up_tasks(self):
+        class Response:
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def read(self):return json.dumps({'message':{'content':json.dumps({
+                **p.empty_summary('סקירת השיחה'),
+                'tasks':[{'text':'בדיקת API','owner':'דנה','due':'מחר','segment_ids':['s0001']}]
+            })}}).encode()
+        with patch.object(p.urllib.request,'urlopen',return_value=Response()):
+            result=p.ollama_summary([{'id':'s0001','text':'דנה תבדוק מחר','speaker':None}],{'s0001'})
+        self.assertEqual(result['tasks'],[])
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=Path(__file__).parent)
         self.root = Path(self.tmp.name)
@@ -139,7 +151,7 @@ class WorkerTests(unittest.TestCase):
             def read(self):
                 return json.dumps({'message': {'content': json.dumps({
                     **p.empty_summary('סקירה'),
-                    'tasks': [{'text': 'בדיקה', 'segment_ids': ['s0001']}]
+                    'decisions': [{'text': 'בדיקה', 'segment_ids': ['s0001']}]
                 })}}).encode()
         def fake_open(request, **kwargs):
             captured.append(json.loads(request.data))

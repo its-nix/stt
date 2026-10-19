@@ -40,6 +40,47 @@ test('authentication protects data and rejects cross-origin writes',async t=>{
   await f.login(); assert.equal((await f.req('/api/projects')).status,200);
   assert.equal((await f.req('/api/projects',{method:'POST',headers:{origin:'https://evil.example'},body:JSON.stringify({name:'evil'})})).status,403);
 });
+
+test('a shorter six-character team code is accepted and incorrect codes still fail',async t=>{
+  const f=await fixture(t,{password:'Nix123'});
+  assert.equal((await f.req('/api/login',{method:'POST',body:JSON.stringify({password:'Nix124'})})).status,401);
+  assert.equal((await f.req('/api/login',{method:'POST',body:JSON.stringify({password:'Nix123'})})).status,200);
+});
+
+test('automatic meeting names are numbered per project and survive retries, cancellation and restart',async t=>{
+  const f=await fixture(t);await f.login();const project=await f.project(),clientId=randomUUID();
+  const first=await f.begin(project,{clientId,title:null});assert.equal(first.status,201);
+  const a=await first.json();assert.equal(a.meeting_number,1);assert.match(a.title,/ישיבה 1$/);
+  const retry=await(await f.begin(project,{clientId,title:null})).json();assert.equal(retry.id,a.id);assert.equal(retry.title,a.title);
+  const others=await Promise.all([f.begin(project,{title:null}),f.begin(project,{title:null})]);
+  const rows=await Promise.all(others.map(r=>r.json()));assert.deepEqual(rows.map(r=>r.meeting_number).sort(),[2,3]);
+  assert.equal((await f.req('/api/uploads/'+rows[1].id,{method:'DELETE'})).status,200);
+  await f.restart();await f.login();const next=await(await f.begin(project,{title:null})).json();assert.equal(next.meeting_number,4);
+  const otherProject=await(await f.req('/api/projects',{method:'POST',body:JSON.stringify({name:'פרויקט חדש'})})).json();
+  const separate=await(await f.begin(otherProject.project.id,{title:null})).json();assert.equal(separate.meeting_number,1);
+});
+
+test('legacy database gains numbering without renaming existing meetings',async t=>{
+  const {Storage}=await import('../lib/storage.mjs');const dir=await mkdtemp(path.join(tmpdir(),'nix-migration-'));
+  let store;t.after(async()=>{store?.close();await rm(dir,{recursive:true,force:true});});
+  const db=new DatabaseSync(path.join(dir,'nix.sqlite'));
+  db.exec("CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,name_key TEXT UNIQUE); CREATE TABLE uploads(id TEXT PRIMARY KEY,project_id TEXT,title TEXT,filename TEXT,size INTEGER,fingerprint TEXT,offset INTEGER,status TEXT,created TEXT)");
+  const project=randomUUID(),first=randomUUID(),second=randomUUID();db.prepare('INSERT INTO projects VALUES(?,?,?)').run(project,'Legacy','legacy');
+  for(const [id,title,date] of [[first,'שם מקורי א','2020-01-01'],[second,'שם מקורי ב','2020-01-02']])db.prepare('INSERT INTO uploads VALUES(?,?,?,?,?,?,?,?,?)').run(id,project,title,'old.m4a',8,'old',8,'ready',date);
+  db.close();store=new Storage({dataDir:dir,maxFileBytes:100,quotaBytes:150});
+  assert.equal(store.get(first).meeting_number,1);assert.equal(store.get(second).meeting_number,2);assert.equal(store.get(first).title,'שם מקורי א');
+  const next=store.start({projectId:project,filename:'new.m4a',size:8,fingerprint:'new'});
+  assert.equal(next.meeting_number,3);assert.equal(next.title,'Legacy · ישיבה 3');
+});
+
+test('Markdown export omits follow-up tasks without deleting legacy summary data',async t=>{
+  const f=await fixture(t);await f.login();const project=await f.project(),upload=await(await f.begin(project)).json();
+  await f.chunk(upload.id,0,Buffer.from('abcd'));await f.chunk(upload.id,4,Buffer.from('efgh'));await f.req('/api/uploads/'+upload.id+'/complete',{method:'POST'});
+  const value={revision:1,segments:[{id:'s0001',start:0,end:2,text:'שיחה',speaker:null,overlap:false}],summary:{status:'draft',overview:'סקירה',decisions:[],tasks:[{text:'פריט ישן שלא מציגים',segment_ids:['s0001']}],questions:[]}};
+  const filename=path.join(f.dir,'results',upload.id+'.json');await writeFile(filename,JSON.stringify(value));
+  const exported=await(await f.req('/api/recordings/'+upload.id+'/export')).text();assert.ok(exported.includes('סקירה'));assert.ok(!exported.includes('משימות'));assert.ok(!exported.includes('פריט ישן'));
+  const detail=await(await f.req('/api/recordings/'+upload.id+'/result')).json();assert.equal(detail.result.summary.tasks.length,1);
+});
 test('chunks retry without duplication, survive restart and finalize idempotently',async t=>{
   const f=await fixture(t); await f.login();const project=await f.project();
   let r=await f.begin(project); assert.equal(r.status,201);const {id}=await r.json();

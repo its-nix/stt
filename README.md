@@ -7,6 +7,8 @@ Source repository: [Nix-HQ/nix-stt](https://github.com/Nix-HQ/nix-stt) (private)
 ## What works
 
 - Hebrew mobile interface; one shared team access code; projects and recordings.
+- Persistent light/dark theme, the supplied NIX STT logo, and a searchable project dropdown.
+- Automatic project-based meeting names and durable per-project meeting numbers.
 - Self-hosted Assistant typography, responsive upload steps and accessible controls.
 - Recording trash icons, immediate undo and a project recycle bin with restore.
   Audio and results are retained; active processing is protected from deletion.
@@ -21,7 +23,8 @@ Source repository: [Nix-HQ/nix-stt](https://github.com/Nix-HQ/nix-stt) (private)
 
 - Automatic durable processing queue, real Hebrew CPU transcription, anonymous
   speaker clustering where models can determine it, timestamped audio playback.
-- Local Ollama draft summaries with decisions, tasks, open questions and sources.
+- Local Ollama draft summaries with decisions, open questions and sources.
+  Follow-up task extraction is disabled; legacy task data is retained but hidden from views and exports.
 - Human transcript/summary editing, revision conflict checks, approval and Markdown
   export. Failed jobs can retry without uploading again; original audio is retained.
 
@@ -32,7 +35,7 @@ Use PDM, אלגואה, כללי, or create a project.
 
 ## Local development (Node 24+; no dependencies)
 
-Set TEAM_PASSWORD to a unique value of at least 12 characters, COOKIE_SECURE=false,
+Set TEAM_PASSWORD to a unique value of at least 6 characters, COOKIE_SECURE=false,
 and run `npm start`. Visit http://127.0.0.1:8097. Set variables through your shell;
 `.env` is consumed by Docker Compose, not automatically by `npm start`.
 
@@ -45,7 +48,7 @@ Copy the source to a dedicated directory, create `.env` with mode 600, then run
 See `worker/README.md` for local model preparation. Required variables:
 
 ```
-TEAM_PASSWORD=<unique shared team code, at least 12 characters>
+TEAM_PASSWORD=<unique shared team code, at least 6 characters>
 COOKIE_SECURE=true
 APP_ORIGIN=https://your-hostname
 ```
