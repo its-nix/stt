@@ -1,5 +1,7 @@
 # Source repository
 
+Current canonical URL: https://github.com/Nix-HQ/stt (renamed externally from nix-stt; verified by GitHub redirect and successful push on 2026-10-19).
+
 Created the private repository https://github.com/Nix-HQ/nix-stt on 2026-10-19,
 with main as the default branch and origin configured in the local project.
 The initial source commit is 60d623a7e37197dcc52327f9b7bececda58507e4;

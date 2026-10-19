@@ -2,7 +2,7 @@
 
 פיילוט להעלאת הקלטות ישיבה מהטלפון לשרת, תמלול בעברית וסיכום לפי פרויקט.
 
-Source repository: [Nix-HQ/nix-stt](https://github.com/Nix-HQ/nix-stt) (private).
+Source repository: [Nix-HQ/stt](https://github.com/Nix-HQ/stt) (private).
 
 ## What works
 
