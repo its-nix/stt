@@ -11,6 +11,45 @@ UID = '12345678-1234-4234-8234-123456789abc'
 
 
 class WorkerTests(unittest.TestCase):
+    def test_content_title_uses_project_and_overview_and_rejects_invalid_output(self):
+        captured = []
+        response_title = ['תכנון פיילוט התמלול בעברית']
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self):
+                return json.dumps({'message': {'content': json.dumps({'title': response_title[0]})}}).encode()
+        def fake_open(request, **kwargs):
+            captured.append(json.loads(request.data))
+            return Response()
+        with patch.object(p.urllib.request, 'urlopen', side_effect=fake_open):
+            self.assertEqual(p.meeting_topic(p.empty_summary('דנו בפיילוט תמלול בעברית'), 'PDM'), response_title[0])
+            payload = json.loads(captured[0]['messages'][1]['content'])
+            self.assertEqual(payload['project'], 'PDM')
+            self.assertIn('פיילוט', payload['overview'])
+            for invalid in ['', 'א' * 101, ['wrong type'], 'כותרת\nנוספת']:
+                response_title[0] = invalid
+                with self.assertRaises(ValueError):
+                    p.meeting_topic(p.empty_summary('תוכן'), 'PDM')
+
+    def test_smart_title_preserves_manual_names_and_meeting_number(self):
+        self.db.executescript('ALTER TABLE uploads ADD COLUMN title TEXT;'
+                             'ALTER TABLE uploads ADD COLUMN auto_title INTEGER DEFAULT 0;'
+                             'ALTER TABLE uploads ADD COLUMN meeting_number INTEGER;'
+                             'ALTER TABLE uploads ADD COLUMN project_id TEXT;'
+                             'CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT);'
+                             "INSERT INTO projects VALUES('p','PDM');")
+        self.db.execute("UPDATE uploads SET title='שם ידני',meeting_number=7,project_id='p'")
+        self.db.commit()
+        with patch.object(p, 'meeting_topic', return_value='תכנון הפיילוט') as topic:
+            p.update_meeting_title(self.db, UID, p.empty_summary('תוכן'))
+            topic.assert_not_called()
+            self.assertEqual(self.db.execute('SELECT title FROM uploads').fetchone()[0], 'שם ידני')
+            self.db.execute('UPDATE uploads SET auto_title=1')
+            self.db.commit()
+            p.update_meeting_title(self.db, UID, p.empty_summary('תוכן'))
+            self.assertEqual(self.db.execute('SELECT title FROM uploads').fetchone()[0], 'PDM · ישיבה 7 · תכנון הפיילוט')
+
     def test_new_model_summaries_do_not_extract_follow_up_tasks(self):
         class Response:
             def __enter__(self):return self
@@ -22,6 +61,22 @@ class WorkerTests(unittest.TestCase):
         with patch.object(p.urllib.request,'urlopen',return_value=Response()):
             result=p.ollama_summary([{'id':'s0001','text':'דנה תבדוק מחר','speaker':None}],{'s0001'})
         self.assertEqual(result['tasks'],[])
+
+    def test_title_failure_does_not_fail_or_erase_successful_summary(self):
+        (self.root / 'uploads').mkdir()
+        (self.root / 'uploads' / (UID + '.audio')).write_bytes(b'abc')
+        def fake_stage(stage, source, output):
+            p.atomic_json(output, [] if stage == '--diarize' else {'duration': 2, 'segments': [
+                {'id': 's0001', 'start': 0, 'end': 2, 'text': 'פיילוט תמלול', 'speaker': None, 'overlap': False}]})
+        with patch.object(p, 'subprocess_stage', side_effect=fake_stage), \
+             patch.object(p, 'summarize', return_value=p.empty_summary('תכנון פיילוט')), \
+             patch.object(p, 'update_meeting_title', side_effect=ValueError('invalid title')), \
+             self.assertLogs('nix.worker', level='WARNING'):
+            p.process(self.db, self.root, p.claim(self.db))
+        result = json.loads((self.root / 'results' / (UID + '.json')).read_text(encoding='utf-8'))
+        self.assertEqual(result['summary']['overview'], 'תכנון פיילוט')
+        self.assertEqual(self.db.execute('SELECT state FROM jobs').fetchone()[0], 'complete')
+        self.assertTrue(any('כותרת' in warning for warning in result['warnings']))
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=Path(__file__).parent)
