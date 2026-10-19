@@ -2,6 +2,8 @@
 
 פיילוט להעלאת הקלטות ישיבה מהטלפון לשרת, תמלול בעברית וסיכום לפי פרויקט.
 
+Source repository: [Nix-HQ/nix-stt](https://github.com/Nix-HQ/nix-stt) (private).
+
 ## What works
 
 - Hebrew mobile interface; one shared team access code; projects and recordings.
@@ -23,7 +25,7 @@
 - Human transcript/summary editing, revision conflict checks, approval and Markdown
   export. Failed jobs can retry without uploading again; original audio is retained.
 
-Knowledge chat, moving completed meetings between projects and GitHub publishing
+Knowledge chat, moving completed meetings between projects and automatic publication of meeting results to GitHub
 remain planned. Independent backup is not configured: keep original recordings.
 Audio decoding is validated during processing; invalid audio produces a failed job.
 Use PDM, אלגואה, כללי, or create a project.
