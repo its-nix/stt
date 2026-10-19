@@ -50,10 +50,17 @@ command, specifically authorized by the user to inspect/disconnect the former
 owner. Git local/global author identity now uses the confirmed user name/email.
 No former-owner stored Git account was found. Prior published commit history has
 not been rewritten. GitHub plugin offered; installation/connection requires the
-user's interaction and is not yet confirmed.
+user's interaction. The user reported completion, but a fresh plugin-management
+check still reports installed=false and no GitHub connector tools are exposed in
+this session. Standard Git access remains verified as Gavriel-N6.
 
 Team code: support for six-character codes is tested and deployed. The real code
-has not yet changed. `deploy/change-team-code.py` is an interactive helper that
+was changed interactively by the user on 2026-10-19; the helper's
+TEAM_CODE_UPDATED success marker was verified. The new credential was neither
+read nor stored by the agent. The obsolete local access note was replaced with a
+non-secret notice. Existing sessions expired, the portal returns the login screen,
+and the public HTTPS health endpoint returns 200.
+`deploy/change-team-code.py` is an interactive helper that
 requires a terminal, asks twice without echoing, validates 6-32 alphanumeric
 characters, updates the private environment and expires sessions, then recreates
 only the portal. Browser credential-change rules require the user to enter it.
