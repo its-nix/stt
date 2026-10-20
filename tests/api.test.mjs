@@ -176,6 +176,23 @@ test('failed processing can be retried without reupload and does not discard sto
   assert.equal(await(await f.req(`/api/recordings/${id}/download`)).text(),'abcd');
 });
 
+test('progress API survives restart, exposes saved transcript, and rejects stale attempt telemetry',async t=>{
+  const f=await fixture(t);await f.login();const {id}=await(await f.begin(await f.project(),{size:4})).json();await f.chunk(id,0,Buffer.from('abcd'));await f.req(`/api/uploads/${id}/complete`,{method:'POST'});
+  const db=new DatabaseSync(path.join(f.dir,'nix.sqlite')),updated=new Date(Date.now()-120000).toISOString();
+  db.prepare("UPDATE jobs SET state='transcribing',updated=? WHERE upload_id=?").run(updated,id);
+  await mkdir(path.join(f.dir,'progress'),{recursive:true});
+  const checkpoint={upload_id:id,stage:'transcribing',stage_started_at:updated,updated_at:new Date().toISOString(),duration:600,done:60,total:600};
+  await writeFile(path.join(f.dir,'progress',id+'.json'),JSON.stringify(checkpoint));
+  let detail=await(await f.req(`/api/recordings/${id}/result`)).json();assert.equal(detail.processing.progress.done,60);assert.equal(detail.processing.estimate.basis,'measured');
+  await f.restart();await f.login();detail=await(await f.req(`/api/recordings/${id}/result`)).json();assert.equal(detail.processing.progress.total,600);
+  db.prepare("UPDATE jobs SET state='summarizing',updated=? WHERE upload_id=?").run(new Date().toISOString(),id);
+  await mkdir(path.join(f.dir,'results'),{recursive:true});await writeFile(path.join(f.dir,'results',id+'.json'),JSON.stringify({duration:600,segments:[{text:'תמלול שמור'}],summary_method:'unavailable'}));
+  detail=await(await f.req(`/api/recordings/${id}/result`)).json();assert.equal(detail.processing.progress,null);assert.equal(detail.processing.transcript_ready,true);assert.equal(detail.processing.summary_ready,false);
+  db.prepare("UPDATE jobs SET state='failed' WHERE upload_id=?").run(id);db.close();
+  assert.equal((await f.req(`/api/recordings/${id}/retry`,{method:'POST'})).status,200);
+  detail=await(await f.req(`/api/recordings/${id}/result`)).json();assert.equal(detail.processing.progress,null);assert.equal(detail.processing.estimate,null);assert.ok(detail.result.segments.length);
+});
+
 test('trash hides audio/results, survives restart and restores the same recording without deleting bytes',async t=>{
   const f=await fixture(t);assert.equal((await f.req('/api/trash')).status,401);await f.login();
   const {id}=await(await f.begin(await f.project(),{size:4})).json();await f.chunk(id,0,Buffer.from('abcd'));await f.req(`/api/uploads/${id}/complete`,{method:'POST'});

@@ -11,6 +11,47 @@ UID = '12345678-1234-4234-8234-123456789abc'
 
 
 class WorkerTests(unittest.TestCase):
+    def test_progress_survives_reload_and_stage_change_resets_old_counters(self):
+        progress=p.JobProgress(self.root,UID)
+        progress.update('transcribing',duration=120,done=30,total=120)
+        loaded=p.JobProgress(self.root,UID)
+        self.assertEqual(loaded.value['done'],30)
+        loaded.update('summarizing',done=1,total=4,phase='title')
+        loaded.update('failed')
+        loaded.update('summarizing')
+        self.assertEqual(loaded.value['done'],0)
+        self.assertIsNone(loaded.value['phase'])
+        self.assertEqual(loaded.value['duration'],120)
+
+    def test_model_empty_optional_lists_are_normalized_but_bad_content_is_rejected(self):
+        class Response:
+            value = {'overview': 'דיון בפיילוט', 'decisions': None}
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self): return json.dumps({'message': {'content': json.dumps(self.value)}}).encode()
+        with patch.object(p.urllib.request, 'urlopen', return_value=Response()):
+            self.assertEqual(p.ollama_summary([], set())['questions'], [])
+            self.assertEqual(p.ollama_summary([], set())['decisions'], [])
+            Response.value = {'overview':'דיון', 'decisions': ['טקסט ללא מקור'], 'questions': []}
+            with self.assertRaises(ValueError): p.ollama_summary([], set())
+
+    def test_summary_retry_reuses_saved_transcript_without_running_asr(self):
+        (self.root / 'uploads').mkdir()
+        (self.root / 'uploads' / (UID + '.audio')).write_bytes(b'abc')
+        saved = {'schema':1, 'upload_id':UID, 'revision':1, 'duration':30,
+                 'segments':[{'id':'s0001','start':0,'end':30,'text':'תמלול שמור','speaker':'דובר 1','overlap':False}],
+                 'summary':p.empty_summary('הסיכום עדיין אינו זמין.'), 'summary_method':'unavailable',
+                 'speaker_status':'complete', 'warnings':[]}
+        p.atomic_json(self.root / 'results' / (UID + '.json'), saved)
+        with patch.object(p, 'subprocess_stage') as stage, \
+             patch.object(p, 'summarize', return_value=p.empty_summary('סיכום מוצלח')), \
+             patch.object(p, 'update_meeting_title'):
+            p.process(self.db, self.root, p.claim(self.db))
+        stage.assert_not_called()
+        result=json.loads((self.root / 'results' / (UID+'.json')).read_text(encoding='utf-8'))
+        self.assertEqual(result['segments'],saved['segments'])
+        self.assertEqual(result['summary']['overview'],'סיכום מוצלח')
+
     def test_content_title_uses_project_and_overview_and_rejects_invalid_output(self):
         captured = []
         response_title = ['תכנון פיילוט התמלול בעברית']

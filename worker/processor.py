@@ -46,6 +46,27 @@ def atomic_json(target, value):
             os.unlink(name)
 
 
+class JobProgress:
+    """Durable, noncritical progress telemetry; never determines recording validity."""
+    def __init__(self, root, uid):
+        self.path = root / 'progress' / (uid + '.json')
+        try: self.value = json.loads(self.path.read_text(encoding='utf-8'))
+        except (OSError, ValueError): self.value = {'upload_id':uid, 'started_at':now()}
+        self.last_write = 0
+
+    def update(self, stage, *, force=True, **fields):
+        stamp = now()
+        if stage != self.value.get('stage'):
+            self.value.update(stage=stage, stage_started_at=stamp, done=0, total=0, phase=None)
+        self.value.update(fields, updated_at=stamp)
+        if force or time.monotonic()-self.last_write >= 5:
+            try:
+                atomic_json(self.path, self.value)
+                self.last_write = time.monotonic()
+            except OSError:
+                LOG.warning('Progress telemetry unavailable')
+
+
 def recover(db):
     with db:
         db.execute("UPDATE jobs SET state='queued',error=NULL,updated=? WHERE state IN "
@@ -102,7 +123,7 @@ def assign_speakers(segments, turns):
 
 
 def validate_summary(value, valid_ids):
-    if not isinstance(value, dict) or not isinstance(value.get('overview'), str):
+    if not isinstance(value, dict) or not isinstance(value.get('overview'), str) or not value['overview'].strip():
         raise ValueError('Summary overview is missing')
     output = {'status': 'draft', 'overview': value['overview'][:10000]}
     for key in ('decisions', 'tasks', 'questions'):
@@ -159,23 +180,41 @@ explicit later change of subject. Opening context must never supply new decision
 or citable IDs absent from this batch's source_data.'''
 
 
+def summary_schema(valid_ids):
+    item = {'type':'object', 'additionalProperties':False, 'required':['text','segment_ids'],
+            'properties':{'text':{'type':'string','minLength':1}, 'segment_ids':{
+                'type':'array','minItems':1,'items':{'type':'string','pattern':'^s[0-9]{4,}$'}}}}
+    return {'type':'object','additionalProperties':False,
+            'required':['overview','decisions','tasks','questions'], 'properties':{
+                'overview':{'type':'string','minLength':1}, 'tasks':{'type':'array','maxItems':0,'items':item},
+                'decisions':{'type':'array','maxItems':100 if valid_ids else 0,'items':item},
+                'questions':{'type':'array','maxItems':100 if valid_ids else 0,'items':item}}}
+
+
 def ollama_summary(data, valid_ids, *, opening=None):
     payload = {'opening_context': (opening or '')[:500], 'source_data': data}
-    body = {'model': SUMMARY_MODEL, 'stream': False, 'format': 'json', 'keep_alive': 0, 'think': False,
+    body = {'model': SUMMARY_MODEL, 'stream': False, 'format': summary_schema(valid_ids), 'keep_alive': 0, 'think': False,
             'messages': [{'role': 'system', 'content': SYSTEM},
                          {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}],
             'options': {'temperature': 0, 'presence_penalty': 0, 'num_ctx': 8192, 'num_predict': 1800,
                         'num_thread': int(os.getenv('CPU_THREADS', '2'))}}
     url = os.getenv('OLLAMA_URL', 'http://ollama:11434').rstrip('/') + '/api/chat'
     request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
-    with urllib.request.urlopen(request, timeout=int(os.getenv('SUMMARY_TIMEOUT', '900'))) as response:
-        envelope = json.load(response)
-    if envelope.get('done_reason') == 'length':
-        raise ValueError('Summary exceeded generation limit')
-    raw = json.loads(envelope['message']['content'])
-    if isinstance(raw, dict):
-        raw['tasks'] = []
-    return validate_summary(raw, valid_ids)
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(request, timeout=int(os.getenv('SUMMARY_TIMEOUT', '900'))) as response:
+                envelope = json.load(response)
+            if envelope.get('done_reason') == 'length':
+                raise ValueError('Summary exceeded generation limit')
+            raw = json.loads(envelope['message']['content'])
+            if isinstance(raw, dict):
+                raw['tasks'] = []
+                for key in ('decisions', 'questions'):
+                    if raw.get(key) is None: raw[key] = []
+            return validate_summary(raw, valid_ids)
+        except (ValueError, KeyError, TypeError):
+            if attempt: raise
+            LOG.warning('Retrying invalid summary structure once')
 
 
 def pack(items, limit=4500):
@@ -194,19 +233,31 @@ def pack(items, limit=4500):
     return batches
 
 
-def summarize(segments):
+def summarize(segments, progress=None):
     inputs = [{'id': s['id'], 'text': s['text'], 'speaker': s['speaker']} for s in segments]
     opening = ' '.join(s['text'] for s in inputs[:3])[:500]
-    partials = [ollama_summary(batch, {s['id'] for s in batch}, opening=opening) for batch in pack(inputs)]
+    batches = pack(inputs)
+    done = 0
+    def run(batch, ids):
+        nonlocal done
+        value = ollama_summary(batch, ids, opening=opening)
+        done += 1
+        if progress: progress(done, planned)
+        return value
+    planned = len(batches) + (1 if len(batches)>1 else 0) + 1  # Reserve title step.
+    if progress: progress(0, planned)
+    partials = [run(batch, {s['id'] for s in batch}) for batch in batches]
     for _ in range(8):
         if len(partials) == 1:
             return partials[0]
         batches = pack(partials, 4500)
         if len(batches) >= len(partials):
             raise ValueError('Partial summaries cannot fit safely in the summary context')
-        partials = [ollama_summary(batch, {ref for summary in batch
+        planned = done + len(batches) + (1 if len(batches)>1 else 0) + 1
+        if progress: progress(done, planned)
+        partials = [run(batch, {ref for summary in batch
                     for key in ('decisions', 'tasks', 'questions') for item in summary[key]
-                    for ref in item['segment_ids']}, opening=opening) for batch in batches]
+                    for ref in item['segment_ids']}) for batch in batches]
     raise ValueError('Recording exceeds bounded summary reduction depth')
 
 
@@ -260,18 +311,38 @@ def process(db, root, upload):
     uid = upload['id']
     source = source_file(root, upload)
     result_path = root / 'results' / (uid + '.json')
+    progress = JobProgress(root, uid)
+    existing = None
+    if result_path.is_file():
+        existing = json.loads(result_path.read_text(encoding='utf-8'))
+        if existing.get('upload_id') != uid:
+            raise ValueError('Checkpoint belongs to another recording')
+        if existing.get('summary_method') != 'unavailable':
+            # Recovery after a crash must not overwrite an already published result.
+            state(db, uid, 'complete')
+            progress.update('complete')
+            return
     with tempfile.TemporaryDirectory(prefix='nix-', dir=root) as temp:
         asr_path, diar_path = Path(temp) / 'asr.json', Path(temp) / 'diar.json'
-        subprocess_stage('--asr', source, asr_path)
-        result = json.loads(asr_path.read_text(encoding='utf-8'))
-        result.update(schema=1, upload_id=uid, revision=1, language='he', asr_model=MODEL,
-                      warnings=[], speaker_status='no_speech' if not result['segments'] else 'unavailable',
-                      summary=empty_summary('לא זוהה דיבור.' if not result['segments'] else 'הסיכום עדיין אינו זמין.'),
-                      summary_method='no_speech' if not result['segments'] else 'unavailable')
+        resumed = bool(existing and existing.get('segments'))
+        if resumed:
+            result = existing
+            result['warnings'] = [w for w in result.get('warnings', []) if 'הסיכום האוטומטי אינו זמין' not in w]
+        else:
+            progress.update('transcribing')
+            subprocess_stage('--asr', source, asr_path)
+            result = json.loads(asr_path.read_text(encoding='utf-8'))
+            result.update(schema=1, upload_id=uid, revision=1, language='he', asr_model=MODEL,
+                          warnings=[], speaker_status='no_speech' if not result['segments'] else 'unavailable',
+                          summary=empty_summary('לא זוהה דיבור.' if not result['segments'] else 'הסיכום עדיין אינו זמין.'),
+                          summary_method='no_speech' if not result['segments'] else 'unavailable')
         # Publish transcript immediately; later model failures cannot erase it.
         atomic_json(result_path, result)
-        if result['segments']:
+        diarization_finished = result['speaker_status'] == 'complete' or any(
+            'זיהוי הדוברים אינו זמין' in warning for warning in result['warnings'])
+        if result['segments'] and not diarization_finished:
             state(db, uid, 'diarizing')
+            progress.update('diarizing', duration=result['duration'])
             try:
                 subprocess_stage('--diarize', source, diar_path)
                 turns = json.loads(diar_path.read_text(encoding='utf-8'))
@@ -284,9 +355,12 @@ def process(db, root, upload):
                 LOG.warning('Speaker diarization unavailable for %s', uid, exc_info=True)
                 result['warnings'].append('זיהוי הדוברים אינו זמין; לא הוקצו תוויות דובר משוערות.')
             atomic_json(result_path, result)
+        if result['segments']:
             state(db, uid, 'summarizing')
+            progress.update('summarizing', duration=result['duration'], phase=None)
             try:
-                result['summary'] = summarize(result['segments'])
+                result['summary'] = summarize(result['segments'], progress=lambda done,total:
+                    progress.update('summarizing', done=done, total=total))
                 result['summary_method'] = 'ollama:' + SUMMARY_MODEL
                 result['warnings'].append('הסיכום הוא טיוטה אוטומטית. יש לאמת את הסיכום וההחלטות מול התמלול.')
             except Exception:
@@ -294,6 +368,7 @@ def process(db, root, upload):
                 result['warnings'].append('הסיכום האוטומטי אינו זמין או שהמקורות לא אומתו. התמלול נשמר.')
         atomic_json(result_path, result)
         if result['summary_method'].startswith('ollama:'):
+            progress.update('summarizing', phase='title')
             try:
                 update_meeting_title(db, uid, result['summary'])
             except Exception:
@@ -301,9 +376,11 @@ def process(db, root, upload):
                 result['warnings'].append('לא נוצרה כותרת לפי התוכן; שם הישיבה הזמני נשמר.')
                 atomic_json(result_path, result)
     if result['segments'] and result['summary_method'] == 'unavailable':
+        progress.update('failed')
         state(db, uid, 'failed', 'התמלול נשמר אך הסיכום נכשל. אפשר לנסות שוב בלי להעלות את ההקלטה מחדש.')
     else:
         state(db, uid, 'complete')
+        progress.update('complete')
 
 
 def asr_stage(source, output):
@@ -316,6 +393,8 @@ def asr_stage(source, output):
         raise ValueError('Recording contains no decodable audio')
     if duration > int(os.getenv('MAX_DURATION_SECONDS', '21600')):
         raise ValueError('Recording duration exceeds processing limit')
+    progress = JobProgress(source.parent.parent, source.stem)
+    progress.update('transcribing', duration=round(duration,3), total=round(duration,3), done=0)
     model = WhisperModel(MODEL, device='cpu', compute_type='int8',
                          cpu_threads=int(os.getenv('CPU_THREADS', '2')), num_workers=1,
                          download_root=os.getenv('HF_HUB_CACHE', '/models/hf'))
@@ -323,6 +402,7 @@ def asr_stage(source, output):
                                 condition_on_previous_text=False, word_timestamps=False)
     segments = []
     for segment in stream:
+        progress.update('transcribing', force=False, done=min(duration,segment.end))
         text = segment.text.strip()
         if text:
             segments.append({'id': f's{len(segments) + 1:04d}', 'start': round(segment.start, 3),
