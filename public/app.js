@@ -2,6 +2,13 @@ import { fileIdentity } from './upload-identity.js';
 import { groupTranscriptTurns } from './transcript-turns.js';
 import { timeRange, uploadSeconds, stageStatus } from './processing-status.js';
 const $=id=>document.getElementById(id);
+$('jump-upload').onclick=event=>{
+  event.preventDefault();
+  const header=document.querySelector('.topbar');
+  document.documentElement.style.setProperty('--sticky-header-height',Math.ceil(header.getBoundingClientRect().height)+'px');
+  $('upload-start').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  $('project-selected').focus({preventScroll:true});
+};
 let projects=[],recordings=[],selectedProject='',pending=null,file=null,busy=false,paused=false;
 let settings={chunkBytes:4*1024**2,maxFileBytes:2*1024**3};
 let openedId=null,detailData=null,editing=false,detailBusy=false,pollBusy=false,detailVersion=0;
@@ -23,7 +30,7 @@ const savePending=()=>{try{if(pending)localStorage.setItem(key,JSON.stringify(pe
 const bytes=n=>n>=1024**3?(n/1024**3).toFixed(2)+' GB':(n/1024**2).toFixed(1)+' MB';
 async function api(route,options={}){
   const response=await fetch(route,{...options,credentials:'same-origin',headers:{...(typeof options.body==='string'?{'content-type':'application/json'}:{}),...options.headers}});
-  const data=await response.json();if(!response.ok){const e=new Error(data.error||'אירעה תקלה');e.status=response.status;if(response.status===401){$('result-dialog').close();$('meeting-audio').pause();$('workspace').hidden=true;$('login-view').hidden=false;$('logout').hidden=true;}throw e;}return data;
+  const data=await response.json();if(!response.ok){const e=new Error(data.error||'אירעה תקלה');e.status=response.status;if(response.status===401){$('result-dialog').close();$('meeting-audio').pause();$('workspace').hidden=true;$('login-view').hidden=false;$('logout').hidden=true;$('jump-upload').hidden=true;}throw e;}return data;
 }
 function make(tag,text,className){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(className)el.className=className;return el;}
 function activityRing(fraction,active){
@@ -201,9 +208,9 @@ async function enter(){
     if(saved.status==='ready'){await api('/api/uploads/'+pending.id+'/complete',{method:'POST'});trackRecording(pending.id);pending=null;savePending();}
     else uploadMeter={offset:saved.offset,total:saved.size,baseline:saved.offset,started:Date.now()};
   }catch(error){if(error.status===401)throw error;}}
-  await refresh();pendingUI();renderProjects();$('login-view').hidden=true;$('workspace').hidden=false;$('logout').hidden=false;
+  await refresh();pendingUI();renderProjects();$('login-view').hidden=true;$('workspace').hidden=false;$('logout').hidden=false;$('jump-upload').hidden=false;
 }
-$('logout').onclick=async()=>{if(editing||detailBusy){detailMessage('סיימו את העריכה או בטלו אותה לפני היציאה.',true);return;}try{await api('/api/logout',{method:'POST'});$('meeting-audio').pause();$('workspace').hidden=true;$('login-view').hidden=false;$('logout').hidden=true;}catch(e){$('upload-error').textContent=e.message;}};
+$('logout').onclick=async()=>{if(editing||detailBusy){detailMessage('סיימו את העריכה או בטלו אותה לפני היציאה.',true);return;}try{await api('/api/logout',{method:'POST'});$('meeting-audio').pause();$('workspace').hidden=true;$('login-view').hidden=false;$('logout').hidden=true;$('jump-upload').hidden=true;}catch(e){$('upload-error').textContent=e.message;}};
 $('new-project').onclick=()=>{$('project-error').textContent='';$('project-name').value='';$('project-dialog').showModal();};
 $('close-dialog').onclick=()=>$('project-dialog').close();
 $('project-form').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{const {project}=await api('/api/projects',{method:'POST',body:JSON.stringify({name:$('project-name').value})});selectedProject=project.id;await refresh();$('project-dialog').close();}catch(error){$('project-error').textContent=error.message;}finally{button.disabled=false;}};
