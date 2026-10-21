@@ -11,6 +11,23 @@ UID = '12345678-1234-4234-8234-123456789abc'
 
 
 class WorkerTests(unittest.TestCase):
+    def test_gemini_content_title_keeps_application_length_validation(self):
+        with patch.object(p,'SUMMARY_PROVIDER','gemini'), \
+             patch('gemini.generate_json',return_value={'title':'בדיקת הפיילוט'}) as model:
+            self.assertEqual(p.meeting_topic(p.empty_summary('הפיילוט'),'PDM'),'בדיקת הפיילוט')
+            model.return_value={'title':'א'*101}
+            with self.assertRaises(ValueError):p.meeting_topic(p.empty_summary('הפיילוט'),'PDM')
+
+    def test_gemini_response_schema_does_not_grow_with_meeting_length(self):
+        with patch.object(p,'SUMMARY_PROVIDER','gemini'), \
+             patch('gemini.generate_json',return_value=p.empty_summary('סיכום')) as model:
+            p.generate_summary([],{'s0001'})
+            short_schema=json.dumps(model.call_args.args[2],sort_keys=True)
+            p.generate_summary([],{f's{i:04d}' for i in range(1,801)})
+            long_schema=json.dumps(model.call_args.args[2],sort_keys=True)
+        self.assertEqual(short_schema,long_schema)
+        self.assertLess(len(long_schema),2500)
+
     def test_gemini_uses_full_context_and_rejects_unknown_source_references(self):
         segments=[{'id':f's{i:04d}','text':'דיון בפרויקט ' * 40,'speaker':None} for i in range(1,11)]
         with patch.object(p,'SUMMARY_PROVIDER','gemini'), \

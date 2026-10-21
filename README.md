@@ -23,7 +23,8 @@ Source repository: [Nix-HQ/stt](https://github.com/Nix-HQ/stt) (private).
 
 - Automatic durable processing queue, real Hebrew CPU transcription, anonymous
   speaker clustering where models can determine it, timestamped audio playback.
-- Local Ollama draft summaries with decisions, open questions and sources.
+- Draft summaries with decisions, open questions and sources; production uses
+  Gemini, with local Ollama available as an explicitly configured alternative.
   Follow-up task extraction is disabled; legacy task data is retained but hidden from views and exports.
 - Human transcript/summary editing, revision conflict checks, approval and Markdown
   export. Failed jobs can retry without uploading again; original audio is retained.
@@ -63,5 +64,7 @@ consistently (stop the portal or use SQLite backup and copy recording files).
 All authenticated users share read and upload access. This is a small-team pilot,
 not a multi-tenant service. Incomplete uploads reserve their declared size until
 cancelled; trashed recordings remain recoverable and count toward storage. The 10 GiB app quota does
-not replace host disk monitoring. Inference runs locally on the VPS; model weights
-are downloaded from their upstream repositories during setup.
+not replace host disk monitoring. Transcription runs locally on the VPS; production
+summaries send transcript text to Gemini. See `worker/README.md` for its explicit
+four-file Compose configuration and credential handling. Model weights are
+downloaded from their upstream repositories during setup.

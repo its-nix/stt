@@ -26,7 +26,7 @@ def generate_json(system, data, schema, model):
         headers={'Content-Type':'application/json','x-goog-api-key':key})
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(request,timeout=180) as response:
+            with urllib.request.urlopen(request,timeout=int(os.getenv('GEMINI_TIMEOUT','600'))) as response:
                 envelope = json.load(response)
             break
         except urllib.error.HTTPError as error:
@@ -42,6 +42,7 @@ def generate_json(system, data, schema, model):
             raise RuntimeError(f'Gemini request failed (HTTP {status})') from None
         except (urllib.error.URLError,TimeoutError):
             if attempt == 2: raise RuntimeError('Gemini connection unavailable') from None
+            LOG.warning('Gemini connection interrupted; retrying')
             time.sleep(2**(attempt+1))
     candidates = envelope.get('candidates',[])
     if not candidates or candidates[0].get('finishReason') != 'STOP':

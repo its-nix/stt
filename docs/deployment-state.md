@@ -1,5 +1,21 @@
 # Deployment state — 2026-10-19
 
+## Current override — 2026-10-21
+
+Production summaries now use Gemini (`gemini-3.8-flash`), not Ollama. For every
+future deployment use all four files so updates retain the provider selection:
+
+```sh
+docker compose -f compose.yaml -f compose.processing.yaml -f compose.public.yaml -f compose.gemini.yaml up -d --build
+```
+
+The API key is held only in remote `app/secrets/gemini.env` (mode 600, parent 700)
+and loaded only into the worker. Never print it or include it in source archives.
+Transcription, audio, speaker processing and results remain on the VPS; transcript
+text is sent to Google for summaries and their content titles with user consent.
+No billing or public port changes were made. Historical deployment entries below
+describe earlier releases; see `2026-10-21-summary-repair.md` for current evidence.
+
 - Source is in the user's requested NIX STT folder.
 - VPS: Hostinger KVM 2, IP 168.231.111.14.
 - Authenticated Hostinger web console is the current deployment path. Existing

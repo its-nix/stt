@@ -233,12 +233,15 @@ def generate_summary(data, valid_ids, *, opening=None):
     if SUMMARY_PROVIDER == 'ollama': return ollama_summary(data,valid_ids,opening=opening)
     if SUMMARY_PROVIDER != 'gemini': raise ValueError('Unknown summary provider')
     from gemini import generate_json
-    schema = summary_schema(valid_ids)
-    schema['properties']['overview']['maxLength'] = 4000
-    schema['properties']['decisions']['items']['properties']['text']['maxLength'] = 600
-    if valid_ids:
-        schema['properties']['decisions']['items']['properties']['segment_ids']['items'] = {
-            'type':'string','enum':sorted(valid_ids)}
+    # Gemini rejects the tightly bounded Ollama grammar. Keep its response shape
+    # small and constant; the existing validator enforces every source reference.
+    item = {'type':'object','additionalProperties':False,'required':['text','segment_ids'],
+            'properties':{'text':{'type':'string'},'segment_ids':{
+                'type':'array','items':{'type':'string'}}}}
+    schema = {'type':'object','additionalProperties':False,
+              'required':['overview','decisions','tasks','questions'],
+              'properties':{'overview':{'type':'string'},**{
+                  key:{'type':'array','items':item} for key in ('decisions','tasks','questions')}}}
     system = SYSTEM + '\nKeep the overview concise but cover all substantive topics, at most 4000 characters.'
     for attempt in range(2):
         try:
@@ -277,7 +280,7 @@ def summarize(segments, progress=None, cache_dir=None):
         nonlocal done
         cached = None
         if cache_dir:
-            identity = json.dumps({'version':4,'provider':SUMMARY_PROVIDER,'model':summary_model(),
+            identity = json.dumps({'version':5,'provider':SUMMARY_PROVIDER,'model':summary_model(),
                                    'system':SYSTEM,'batch':batch,'opening':opening},
                                   ensure_ascii=False, sort_keys=True).encode()
             cached = Path(cache_dir) / (hashlib.sha256(identity).hexdigest() + '.json')
@@ -331,7 +334,7 @@ Return only a JSON object {"title":"..."}, at most 100 characters, on one line.'
         from gemini import generate_json
         title = generate_json(body['messages'][0]['content'],json.loads(body['messages'][1]['content']),
             {'type':'object','additionalProperties':False,'required':['title'],
-             'properties':{'title':{'type':'string','minLength':1,'maxLength':100}}},GEMINI_MODEL).get('title')
+             'properties':{'title':{'type':'string'}}},GEMINI_MODEL).get('title')
     elif SUMMARY_PROVIDER == 'ollama':
         request = urllib.request.Request(os.getenv('OLLAMA_URL', 'http://ollama:11434').rstrip('/') + '/api/chat',
             data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})

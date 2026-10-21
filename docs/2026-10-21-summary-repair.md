@@ -88,3 +88,47 @@ Live containers were deliberately not replaced yet: no Gemini key exists in the
 worker environment. Once the user completes Google account setup and the hidden
 entry wizard, activate all four Compose files and retry the failed summaries.
 Neither failed real summary is repaired or marked complete at this handoff.
+
+## Credentialed compatibility check
+
+The user completed the hidden-entry wizard; the key file exists with mode 600.
+A basic structured Gemini request succeeded. Reusing Ollama's bounded response
+grammar for summaries failed with HTTP 400 (`Request contains an invalid
+argument`). A controlled public-source request with the same instructions/data,
+but a lean structural schema, succeeded in 134.4 seconds with valid Hebrew
+overview, cited decision and pending server-choice question. No real meeting
+transcript was sent by these compatibility probes.
+
+The Gemini formatter now uses a small fixed response shape; application validation
+still requires existing source IDs, nonempty text and bounded item counts. It
+still rejects truncated/blocked responses and supplies an empty tasks array.
+Title length is checked in Python instead of adding provider grammar constraints.
+Cache version is 5. Regression tests cover constant schema size for 800 source IDs
+and the title length guard. 28 worker tests passed locally; full recordings are
+the separate acceptance check after activation.
+
+## Live activation and remaining failure
+
+The user entered the dedicated key through the hidden wizard. Gemini was
+activated with all four Compose files; backup:
+`/opt/nix-stt-upload/gemini-activation-20261021083823`.
+The short real PDM recording (157 segments) completed with Gemini provenance,
+a Hebrew overview, a valid source link and a content-based title. Its overview
+was inspected against the saved transcript; the repository-sharing question's
+unresolved status is ambiguous in the source and still needs human review.
+No automatic draft was approved on the user's behalf.
+
+An HTTP 503 during content-title generation recovered through the existing retry
+path. The short recording finished before the worker was gracefully replaced.
+The transport now allows `GEMINI_TIMEOUT=600` seconds per request (previously 180),
+with redacted transient-connection retry logging. This is not an ETA or wall-clock
+guarantee. 28 worker tests pass locally; the lean-schema image also passed all 28
+on the VPS before activation. The prior 26 portal/API tests passed on both hosts.
+
+Only the long failed job (705 preserved segments) was requeued, without ASR.
+On the next user continuation at 16:35 UTC the portal showed that its summary
+failed again. The cause is not established: do not infer quota, timeout or invalid
+output without reading its logs. The web terminal expired; browser permission to
+Hostinger management was declined, so a new console/user authorization is needed.
+The short result is complete; the long recording is **not repaired**. Final
+post-run audio/transcript comparison and long-summary acceptance remain pending.

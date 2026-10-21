@@ -61,6 +61,9 @@ environment or publish the key in the browser. No billing changes are made by
 this application. Google AI Pro's consumer allowance is separate from API project
 quotas, credits and billing; check these in AI Studio before activation.
 
+`GEMINI_TIMEOUT` defaults to 600 seconds per request; temporary failures retry up
+to three times. This is a request ceiling, not a completion-time promise.
+
 ```sh
 docker compose -f compose.yaml -f compose.processing.yaml -f compose.public.yaml -f compose.gemini.yaml up -d --no-deps worker
 ```
