@@ -1,0 +1,8 @@
+# Explicit opt-in. This credential file is loaded by the worker only.
+services:
+  worker:
+    env_file:
+      - ./secrets/gemini.env
+    environment:
+      SUMMARY_PROVIDER: gemini
+      GEMINI_MODEL: gemini-3.8-flash

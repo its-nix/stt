@@ -11,6 +11,66 @@ UID = '12345678-1234-4234-8234-123456789abc'
 
 
 class WorkerTests(unittest.TestCase):
+    def test_gemini_uses_full_context_and_rejects_unknown_source_references(self):
+        segments=[{'id':f's{i:04d}','text':'דיון בפרויקט ' * 40,'speaker':None} for i in range(1,11)]
+        with patch.object(p,'SUMMARY_PROVIDER','gemini'), \
+             patch('gemini.generate_json',return_value=p.empty_summary('כל הישיבה')) as model, \
+             patch.object(p,'ollama_summary') as local:
+            self.assertEqual(p.summarize(segments)['overview'],'כל הישיבה')
+            self.assertEqual(model.call_count,1)
+            self.assertEqual(len(model.call_args.args[1]['source_data']),10)
+            local.assert_not_called()
+            model.return_value={**p.empty_summary('טיוטה'),'decisions':[{'text':'הוחלט','segment_ids':['s9999']}]}
+            with self.assertRaises(ValueError):p.summarize(segments)
+
+    def test_gemini_completed_checkpoint_is_published_with_correct_provenance(self):
+        (self.root/'uploads').mkdir()
+        (self.root/'uploads'/(UID+'.audio')).write_bytes(b'abc')
+        saved={'upload_id':UID,'revision':1,'duration':30,
+               'segments':[{'id':'s0001','text':'דיון','speaker':None}],
+               'summary':p.empty_summary('טרם הוכן'),'summary_method':'unavailable',
+               'speaker_status':'complete','warnings':[]}
+        p.atomic_json(self.root/'results'/(UID+'.json'),saved)
+        with patch.object(p,'SUMMARY_PROVIDER','gemini'), \
+             patch('gemini.generate_json',return_value=p.empty_summary('סיכום')), \
+             patch.object(p,'subprocess_stage') as asr, patch.object(p,'update_meeting_title'):
+            p.process(self.db,self.root,p.claim(self.db))
+        asr.assert_not_called()
+        result=json.loads((self.root/'results'/(UID+'.json')).read_text(encoding='utf-8'))
+        self.assertEqual(result['summary_method'],'gemini:gemini-3.8-flash')
+        self.assertEqual(result['segments'],saved['segments'])
+        self.assertEqual(self.db.execute('select state from jobs').fetchone()[0],'complete')
+
+    def test_truncated_model_response_retries_with_a_different_compression_request(self):
+        captured=[]
+        class Response:
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def read(self):
+                return json.dumps({'done_reason':'length' if len(captured)==1 else 'stop',
+                    'message':{'content':json.dumps(p.empty_summary('תקציר שלם'))}}).encode()
+        def fake_open(request,**kwargs):
+            captured.append(json.loads(request.data));return Response()
+        with patch.object(p.urllib.request,'urlopen',side_effect=fake_open):
+            self.assertEqual(p.ollama_summary([{'id':'s0001','text':'דיון','speaker':None}],{'s0001'})['overview'],'תקציר שלם')
+        self.assertNotEqual(captured[0]['messages'],captured[1]['messages'])
+        self.assertLess(captured[1]['format']['properties']['overview']['maxLength'],captured[0]['format']['properties']['overview']['maxLength'])
+
+    def test_summary_cache_reuses_validated_batches_and_invalidates_changed_transcript(self):
+        segments=[{'id':'s0001','text':'הישיבה עסקה בפיילוט','speaker':None}]
+        with patch.object(p,'ollama_summary',return_value=p.empty_summary('פיילוט')) as model:
+            a=p.summarize(segments,cache_dir=self.root/'cache')
+            self.assertEqual(p.summarize(segments,cache_dir=self.root/'cache'),a)
+            self.assertEqual(model.call_count,1)
+            p.summarize([{**segments[0],'text':'תמלול ששונה'}],cache_dir=self.root/'cache')
+            self.assertEqual(model.call_count,2)
+
+    def test_cache_write_failure_does_not_discard_validated_summary(self):
+        segments=[{'id':'s0001','text':'דיון בפיילוט','speaker':None}]
+        with patch.object(p,'ollama_summary',return_value=p.empty_summary('פיילוט')), \
+             patch.object(p,'atomic_json',side_effect=OSError('disk unavailable')):
+            self.assertEqual(p.summarize(segments,cache_dir=self.root/'cache')['overview'],'פיילוט')
+
     def test_progress_survives_reload_and_stage_change_resets_old_counters(self):
         progress=p.JobProgress(self.root,UID)
         progress.update('transcribing',duration=120,done=30,total=120)

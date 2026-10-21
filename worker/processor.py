@@ -1,5 +1,6 @@
 """Single-consumer, restart-safe local recording processor (Python 3.12)."""
 import datetime as dt
+import hashlib
 import json
 import logging
 import os
@@ -16,6 +17,8 @@ import urllib.request
 LOG = logging.getLogger('nix.worker')
 MODEL = os.getenv('ASR_MODEL', 'ivrit-ai/whisper-large-v3-turbo-ct2')
 SUMMARY_MODEL = os.getenv('SUMMARY_MODEL', 'qwen3.5:4b-q4_K_M')
+SUMMARY_PROVIDER = os.getenv('SUMMARY_PROVIDER', 'ollama')
+GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-3.8-flash')
 ID_PATTERN = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
 
 
@@ -182,11 +185,11 @@ or citable IDs absent from this batch's source_data.'''
 
 def summary_schema(valid_ids):
     item = {'type':'object', 'additionalProperties':False, 'required':['text','segment_ids'],
-            'properties':{'text':{'type':'string','minLength':1}, 'segment_ids':{
-                'type':'array','minItems':1,'items':{'type':'string','pattern':'^s[0-9]{4,}$'}}}}
+            'properties':{'text':{'type':'string','minLength':1,'maxLength':240}, 'segment_ids':{
+                'type':'array','minItems':1,'maxItems':8,'items':{'type':'string','pattern':'^s[0-9]{4,}$'}}}}
     return {'type':'object','additionalProperties':False,
             'required':['overview','decisions','tasks','questions'], 'properties':{
-                'overview':{'type':'string','minLength':1}, 'tasks':{'type':'array','maxItems':0,'items':item},
+                'overview':{'type':'string','minLength':1,'maxLength':800}, 'tasks':{'type':'array','maxItems':0,'items':item},
                 'decisions':{'type':'array','maxItems':100 if valid_ids else 0,'items':item},
                 'questions':{'type':'array','maxItems':100 if valid_ids else 0,'items':item}}}
 
@@ -194,13 +197,14 @@ def summary_schema(valid_ids):
 def ollama_summary(data, valid_ids, *, opening=None):
     payload = {'opening_context': (opening or '')[:500], 'source_data': data}
     body = {'model': SUMMARY_MODEL, 'stream': False, 'format': summary_schema(valid_ids), 'keep_alive': 0, 'think': False,
-            'messages': [{'role': 'system', 'content': SYSTEM},
+            'messages': [{'role': 'system', 'content': SYSTEM + '\nBe concise: overview at most 800 characters; each item at most 240 characters. Avoid repetition.'},
                          {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}],
-            'options': {'temperature': 0, 'presence_penalty': 0, 'num_ctx': 8192, 'num_predict': 1800,
+            'options': {'temperature': .7, 'top_p': .8, 'top_k': 20, 'min_p': 0,
+                        'presence_penalty': 1.5, 'repeat_penalty': 1, 'num_ctx': 12288, 'num_predict': 4096,
                         'num_thread': int(os.getenv('CPU_THREADS', '2'))}}
     url = os.getenv('OLLAMA_URL', 'http://ollama:11434').rstrip('/') + '/api/chat'
-    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
     for attempt in range(2):
+        request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
         try:
             with urllib.request.urlopen(request, timeout=int(os.getenv('SUMMARY_TIMEOUT', '900'))) as response:
                 envelope = json.load(response)
@@ -214,7 +218,37 @@ def ollama_summary(data, valid_ids, *, opening=None):
             return validate_summary(raw, valid_ids)
         except (ValueError, KeyError, TypeError):
             if attempt: raise
-            LOG.warning('Retrying invalid summary structure once')
+            LOG.warning('Retrying invalid/truncated summary once with compression')
+            body['format']['properties']['overview']['maxLength'] = 400
+            body['messages'][0]['content'] += '\nPrevious attempt was invalid or incomplete. Return a shorter complete object, with overview at most 400 characters. Cite only supplied IDs. Do not repeat source passages.'
+
+
+def summary_model():
+    if SUMMARY_PROVIDER == 'gemini': return GEMINI_MODEL
+    if SUMMARY_PROVIDER == 'ollama': return SUMMARY_MODEL
+    raise ValueError('Unknown summary provider')
+
+
+def generate_summary(data, valid_ids, *, opening=None):
+    if SUMMARY_PROVIDER == 'ollama': return ollama_summary(data,valid_ids,opening=opening)
+    if SUMMARY_PROVIDER != 'gemini': raise ValueError('Unknown summary provider')
+    from gemini import generate_json
+    schema = summary_schema(valid_ids)
+    schema['properties']['overview']['maxLength'] = 4000
+    schema['properties']['decisions']['items']['properties']['text']['maxLength'] = 600
+    if valid_ids:
+        schema['properties']['decisions']['items']['properties']['segment_ids']['items'] = {
+            'type':'string','enum':sorted(valid_ids)}
+    system = SYSTEM + '\nKeep the overview concise but cover all substantive topics, at most 4000 characters.'
+    for attempt in range(2):
+        try:
+            raw = generate_json(system,{'opening_context':(opening or '')[:500],
+                                'source_data':data},schema,GEMINI_MODEL)
+            raw['tasks'] = []
+            return validate_summary(raw,valid_ids)
+        except (ValueError,KeyError,TypeError):
+            if attempt: raise
+            system += '\nPrevious response failed validation. Return complete JSON; cite only IDs present in source_data.'
 
 
 def pack(items, limit=4500):
@@ -233,14 +267,29 @@ def pack(items, limit=4500):
     return batches
 
 
-def summarize(segments, progress=None):
+def summarize(segments, progress=None, cache_dir=None):
     inputs = [{'id': s['id'], 'text': s['text'], 'speaker': s['speaker']} for s in segments]
     opening = ' '.join(s['text'] for s in inputs[:3])[:500]
-    batches = pack(inputs)
+    context_limit = 100000 if SUMMARY_PROVIDER == 'gemini' else 2200
+    batches = pack(inputs, context_limit)
     done = 0
     def run(batch, ids):
         nonlocal done
-        value = ollama_summary(batch, ids, opening=opening)
+        cached = None
+        if cache_dir:
+            identity = json.dumps({'version':4,'provider':SUMMARY_PROVIDER,'model':summary_model(),
+                                   'system':SYSTEM,'batch':batch,'opening':opening},
+                                  ensure_ascii=False, sort_keys=True).encode()
+            cached = Path(cache_dir) / (hashlib.sha256(identity).hexdigest() + '.json')
+        value = None
+        if cached and cached.is_file():
+            try: value = validate_summary(json.loads(cached.read_text(encoding='utf-8')), ids)
+            except (OSError, ValueError, TypeError, KeyError): pass
+        if value is None:
+            value = generate_summary(batch, ids, opening=opening)
+            if cached:
+                try: atomic_json(cached, value)
+                except OSError: LOG.warning('Summary cache unavailable; keeping validated summary')
         done += 1
         if progress: progress(done, planned)
         return value
@@ -250,7 +299,7 @@ def summarize(segments, progress=None):
     for _ in range(8):
         if len(partials) == 1:
             return partials[0]
-        batches = pack(partials, 4500)
+        batches = pack(partials, 100000 if SUMMARY_PROVIDER == 'gemini' else 4500)
         if len(batches) >= len(partials):
             raise ValueError('Partial summaries cannot fit safely in the summary context')
         planned = done + len(batches) + (1 if len(batches)>1 else 0) + 1
@@ -278,13 +327,20 @@ Return only a JSON object {"title":"..."}, at most 100 characters, on one line.'
                             'overview': summary['overview'][:10000]}, ensure_ascii=False)}],
             'options': {'temperature': 0, 'num_ctx': 8192, 'num_predict': 180,
                         'num_thread': int(os.getenv('CPU_THREADS', '2'))}}
-    request = urllib.request.Request(os.getenv('OLLAMA_URL', 'http://ollama:11434').rstrip('/') + '/api/chat',
-        data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
-    with urllib.request.urlopen(request, timeout=int(os.getenv('SUMMARY_TIMEOUT', '900'))) as response:
-        envelope = json.load(response)
-    if envelope.get('done_reason') == 'length':
-        raise ValueError('Title exceeded generation limit')
-    title = json.loads(envelope['message']['content']).get('title')
+    if SUMMARY_PROVIDER == 'gemini':
+        from gemini import generate_json
+        title = generate_json(body['messages'][0]['content'],json.loads(body['messages'][1]['content']),
+            {'type':'object','additionalProperties':False,'required':['title'],
+             'properties':{'title':{'type':'string','minLength':1,'maxLength':100}}},GEMINI_MODEL).get('title')
+    elif SUMMARY_PROVIDER == 'ollama':
+        request = urllib.request.Request(os.getenv('OLLAMA_URL', 'http://ollama:11434').rstrip('/') + '/api/chat',
+            data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
+        with urllib.request.urlopen(request, timeout=int(os.getenv('SUMMARY_TIMEOUT', '900'))) as response:
+            envelope = json.load(response)
+        if envelope.get('done_reason') == 'length':
+            raise ValueError('Title exceeded generation limit')
+        title = json.loads(envelope['message']['content']).get('title')
+    else: raise ValueError('Unknown summary provider')
     if not isinstance(title, str) or not title.strip() or len(title) > 100 or any(ord(c) < 32 for c in title):
         raise ValueError('Invalid meeting title')
     return title.strip()
@@ -360,14 +416,14 @@ def process(db, root, upload):
             progress.update('summarizing', duration=result['duration'], phase=None)
             try:
                 result['summary'] = summarize(result['segments'], progress=lambda done,total:
-                    progress.update('summarizing', done=done, total=total))
-                result['summary_method'] = 'ollama:' + SUMMARY_MODEL
+                    progress.update('summarizing', done=done, total=total), cache_dir=root/'summary-cache'/uid)
+                result['summary_method'] = SUMMARY_PROVIDER + ':' + summary_model()
                 result['warnings'].append('הסיכום הוא טיוטה אוטומטית. יש לאמת את הסיכום וההחלטות מול התמלול.')
             except Exception:
                 LOG.warning('Summary unavailable for %s', uid, exc_info=True)
                 result['warnings'].append('הסיכום האוטומטי אינו זמין או שהמקורות לא אומתו. התמלול נשמר.')
         atomic_json(result_path, result)
-        if result['summary_method'].startswith('ollama:'):
+        if result['summary_method'].startswith(('ollama:','gemini:')):
             progress.update('summarizing', phase='title')
             try:
                 update_meeting_title(db, uid, result['summary'])

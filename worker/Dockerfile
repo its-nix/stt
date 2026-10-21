@@ -5,4 +5,5 @@ WORKDIR /app
 COPY worker/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY worker/processor.py ./processor.py
+COPY worker/gemini.py ./gemini.py
 CMD ["python", "processor.py"]

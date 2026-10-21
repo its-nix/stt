@@ -193,6 +193,16 @@ test('progress API survives restart, exposes saved transcript, and rejects stale
   detail=await(await f.req(`/api/recordings/${id}/result`)).json();assert.equal(detail.processing.progress,null);assert.equal(detail.processing.estimate,null);assert.ok(detail.result.segments.length);
 });
 
+test('completed Gemini summaries are ready while an unavailable summary stays pending',async t=>{
+  const f=await fixture(t);await f.login();const {id}=await(await f.begin(await f.project(),{size:4})).json();await f.chunk(id,0,Buffer.from('abcd'));await f.req(`/api/uploads/${id}/complete`,{method:'POST'});
+  const db=new DatabaseSync(path.join(f.dir,'nix.sqlite'));db.prepare("UPDATE jobs SET state='complete' WHERE upload_id=?").run(id);db.close();
+  await mkdir(path.join(f.dir,'results'),{recursive:true});
+  for(const [method,ready] of [['gemini:gemini-3.8-flash',true],['ollama:qwen3.5:4b-q4_K_M',true],['unavailable',false]]){
+    await writeFile(path.join(f.dir,'results',id+'.json'),JSON.stringify({segments:[{text:'תמלול'}],summary:{overview:'סיכום'},summary_method:method}));
+    const detail=await(await f.req(`/api/recordings/${id}/result`)).json();assert.equal(detail.processing.summary_ready,ready);assert.equal(detail.processing.transcript_ready,true);
+  }
+});
+
 test('trash hides audio/results, survives restart and restores the same recording without deleting bytes',async t=>{
   const f=await fixture(t);assert.equal((await f.req('/api/trash')).status,401);await f.login();
   const {id}=await(await f.begin(await f.project(),{size:4})).json();await f.chunk(id,0,Buffer.from('abcd'));await f.req(`/api/uploads/${id}/complete`,{method:'POST'});

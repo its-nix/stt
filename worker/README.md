@@ -48,7 +48,31 @@ Environment options: `CPU_THREADS` (2), `MAX_DURATION_SECONDS` (21600),
 `ASR_MODEL`, `DATA_DIR`. Audio decoding loads the recording into RAM; set a lower
 duration/upload limit on smaller hosts. Plan disk space for original recordings,
 model caches, and results. Raw audio remains on the local mounted volume;
-summary requests contain transcript text and go only to the configured Ollama URL.
+with the default provider, summary requests contain transcript text and go only
+to the configured Ollama URL.
+
+## Optional Gemini summaries
+
+The explicit `compose.gemini.yaml` override selects `SUMMARY_PROVIDER=gemini`
+and the stable `GEMINI_MODEL=gemini-3.8-flash`. It loads `secrets/gemini.env` into
+the worker only. Store `GEMINI_API_KEY` there with file mode 600 and directory
+mode 700; `secrets/` is excluded from Git. Never add this file to the portal's
+environment or publish the key in the browser. No billing changes are made by
+this application. Google AI Pro's consumer allowance is separate from API project
+quotas, credits and billing; check these in AI Studio before activation.
+
+```sh
+docker compose -f compose.yaml -f compose.processing.yaml -f compose.public.yaml -f compose.gemini.yaml up -d --no-deps worker
+```
+
+Only transcript text is sent to Google's Gemini API; original audio, diarization
+and saved results stay on the VPS. Gemini receives up to 100,000 characters per
+batch, then reduces partial summaries if necessary. Every outcome must still cite
+existing transcript IDs, and output stays a draft. Full provider response bodies
+and keys are not logged. Missing credentials, blocked/truncated answers or invalid
+references fail explicitly and retain the transcript. No silent provider fallback
+or automatic paid-tier activation occurs. Retry a failed job from its checkpoint;
+there is no need to reupload or retranscribe the audio.
 
 Portable queue/result tests (no model packages needed):
 `python -m unittest discover -s worker -v`.
