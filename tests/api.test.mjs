@@ -41,6 +41,36 @@ test('authentication protects data and rejects cross-origin writes',async t=>{
   assert.equal((await f.req('/api/projects',{method:'POST',headers:{origin:'https://evil.example'},body:JSON.stringify({name:'evil'})})).status,403);
 });
 
+test('project trash preserves recordings, individual trash, counters and restart recovery',async t=>{
+  const f=await fixture(t);await f.login();const projectId=await f.project();
+  const a=await (await f.begin(projectId)).json();
+  assert.equal((await f.req('/api/projects/'+projectId,{method:'DELETE'})).status,409);
+  await f.chunk(a.id,0,Buffer.from('1234'));await f.chunk(a.id,4,Buffer.from('5678'));
+  await f.req('/api/uploads/'+a.id+'/complete',{method:'POST'});
+  const saved={upload_id:a.id,revision:1,segments:[{id:'s0001',text:'מקור שנשמר',start:0,end:1}],summary:{overview:'סיכום שמור',tasks:[]},summary_method:'gemini:test'};
+  await writeFile(path.join(f.dir,'results',a.id+'.json'),JSON.stringify(saved));
+  const b=await (await f.begin(projectId,{clientId:randomUUID()})).json();
+  await f.chunk(b.id,0,Buffer.from('abcd'));await f.chunk(b.id,4,Buffer.from('efgh'));
+  await f.req('/api/uploads/'+b.id+'/complete',{method:'POST'});
+  await f.req('/api/recordings/'+b.id,{method:'DELETE'});
+  const db=new DatabaseSync(path.join(f.dir,'nix.sqlite'));
+  db.prepare("UPDATE jobs SET state='summarizing' WHERE upload_id=?").run(a.id);
+  assert.equal((await f.req('/api/projects/'+projectId,{method:'DELETE'})).status,409);
+  db.prepare("UPDATE jobs SET state='queued' WHERE upload_id=?").run(a.id);db.close();
+  assert.equal((await f.req('/api/projects/'+projectId,{method:'DELETE'})).status,200);
+  assert.equal((await f.begin(projectId)).status,400);
+  assert.equal((await (await f.req('/api/projects')).json()).projects.some(p=>p.id===projectId),false);
+  assert.equal((await f.req('/api/recordings/'+a.id+'/download')).status,404);
+  assert.equal((await f.req('/api/recordings/'+b.id+'/restore',{method:'POST'})).status,404);
+  await f.restart();await f.login();
+  assert.equal((await (await f.req('/api/projects/trash')).json()).projects.some(p=>p.id===projectId),true);
+  assert.equal((await f.req('/api/projects/'+projectId+'/restore',{method:'POST'})).status,200);
+  assert.equal(Buffer.from(await (await f.req('/api/recordings/'+a.id+'/download')).arrayBuffer()).toString(),'12345678');
+  assert.deepEqual((await (await f.req('/api/recordings/'+a.id+'/result')).json()).result,saved);
+  assert.equal((await (await f.req('/api/trash')).json()).recordings.some(r=>r.id===b.id),true);
+  const next=await (await f.begin(projectId)).json();assert.equal(next.meeting_number,3);
+});
+
 test('a shorter six-character team code is accepted and incorrect codes still fail',async t=>{
   const f=await fixture(t,{password:'Nix123'});
   assert.equal((await f.req('/api/login',{method:'POST',body:JSON.stringify({password:'Nix124'})})).status,401);

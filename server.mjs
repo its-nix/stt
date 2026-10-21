@@ -48,6 +48,10 @@ export async function createApp(config){
         if(route==='/api/logout'&&method==='POST'){res.setHeader('set-cookie',auth.clear());return send(res,200,{ok:true});}
         if(route==='/api/projects'&&method==='GET')return send(res,200,{projects:store.projects()});
         if(route==='/api/projects'&&method==='POST')return send(res,201,{project:store.project((await json(req)).name)});
+        if(route==='/api/projects/trash'&&method==='GET')return send(res,200,{projects:store.projectTrash()});
+        const projectAction=route.match(/^\/api\/projects\/([^/]+)(?:\/(restore))?$/);
+        if(projectAction&&method==='DELETE'&&!projectAction[2]){store.trashProject(projectAction[1]);return send(res,200,{ok:true});}
+        if(projectAction&&method==='POST'&&projectAction[2]==='restore'){store.restoreProject(projectAction[1]);return send(res,200,{ok:true});}
         if(route==='/api/uploads'&&method==='POST')return send(res,201,store.start(await json(req)));
         if(route==='/api/recordings'&&method==='GET')return send(res,200,{recordings:store.recordings().map(r=>({...r,processing:results.state(r.id)}))});
         if(route==='/api/trash'&&method==='GET')return send(res,200,{recordings:store.trashed().map(r=>({...r,processing:results.state(r.id)}))});

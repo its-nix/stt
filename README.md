@@ -12,6 +12,9 @@ Source repository: [Nix-HQ/stt](https://github.com/Nix-HQ/stt) (private).
 - Self-hosted Assistant typography, responsive upload steps and accessible controls.
 - Recording trash icons, immediate undo and a project recycle bin with restore.
   Audio and results are retained; active processing is protected from deletion.
+- Activity appears only for the selected project; no project is selected on a fresh
+  page. Whole projects can move to a separate recoverable project recycle bin.
+  Active uploads/processing block project deletion; stored files still count toward quota.
 - Focused summary/transcript dialogs with source seeking and context-specific editing.
   Consecutive segments from the same known speaker display as one speech turn;
   source segments and citation timestamps remain intact.

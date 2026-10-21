@@ -41,9 +41,10 @@ function activityRing(fraction,active){
 }
 function renderActivity(){
   const focusKey=document.activeElement?.dataset.activityAction;
-  const recentlyComplete=new Set(recordings.filter(r=>r.processing?.state==='complete'&&Date.now()-Date.parse(r.processing.updated)<86400000).sort((a,b)=>Date.parse(b.processing.updated)-Date.parse(a.processing.updated)).slice(0,3).map(r=>r.id));
-  const list=$('activity-list'),items=recordings.filter(r=>r.processing&&(r.processing.state!=='complete'||r.id===trackedId||recentlyComplete.has(r.id)));list.replaceChildren();
-  if(uploadMeter&&pending){
+  const projectRecordings=recordings.filter(r=>r.project_id===selectedProject);
+  const recentlyComplete=new Set(projectRecordings.filter(r=>r.processing?.state==='complete'&&Date.now()-Date.parse(r.processing.updated)<86400000).sort((a,b)=>Date.parse(b.processing.updated)-Date.parse(a.processing.updated)).slice(0,3).map(r=>r.id));
+  const list=$('activity-list'),items=projectRecordings.filter(r=>r.processing&&(r.processing.state!=='complete'||r.id===trackedId||recentlyComplete.has(r.id)));list.replaceChildren();
+  if(uploadMeter&&pending&&pending.projectId===selectedProject){
     const card=make('article',undefined,'activity-card'),info=make('div',undefined,'activity-info'),fraction=uploadMeter.total?uploadMeter.offset/uploadMeter.total:null;
     const remaining=uploadSeconds(uploadMeter.offset,uploadMeter.total,uploadMeter.baseline,uploadMeter.started,Date.now());
     info.append(make('h3',pending.assignedTitle||'הקלטה חדשה'),make('p',paused?'ההעלאה מושהית':busy?'מעלים את הקובץ לשרת':'ההעלאה ממתינה להמשך','activity-stage'));
@@ -79,12 +80,13 @@ function renderProjects(){
   const nav=$('project-list'),search=$('project-search').value.trim().toLocaleLowerCase();nav.replaceChildren();
   for(const p of projects.filter(p=>p.name.toLocaleLowerCase().includes(search))){
     const button=make('button',undefined,'project-button'+(p.id===selectedProject?' selected':''));button.type='button';button.disabled=busy||Boolean(pending&&p.id!==pending.projectId);button.setAttribute('aria-current',p.id===selectedProject?'true':'false');button.append(make('span',p.name),make('small',String(recordings.filter(r=>r.project_id===p.id).length)));
-    button.onclick=()=>{if(busy)return;selectedProject=p.id;$('project-search').value='';$('project-picker').open=false;renderProjects();renderRecordings();$('project-selected').focus();};nav.append(button);
+    button.onclick=()=>{if(busy)return;if(editing||detailBusy){$('recording-action-error').textContent='סיימו את העריכה לפני מעבר לפרויקט אחר.';return;}clearProjectDetail();$('project-action-message').textContent='';selectedProject=p.id;trashView=false;$('project-search').value='';$('project-picker').open=false;renderProjects();renderRecordings();renderActivity();$('project-selected').focus();};nav.append(button);
   }
   if(!nav.childElementCount)nav.append(make('p','לא נמצאו פרויקטים. אפשר ליצור פרויקט חדש בלחצן ＋.','muted'));
   const name=projects.find(p=>p.id===selectedProject)?.name||'';$('project-selected').textContent=name||'בחירת פרויקט';$('project-search').disabled=busy;$('new-project').disabled=busy||Boolean(pending);
   $('upload-heading').textContent=name?'הקלטה חדשה · '+name:'הישיבה הבאה מתחילה כאן';
   $('meeting-title').value=pending?.assignedTitle||pending?.title||(name?name+' · מספר הישיבה יוקצה אוטומטית':'השם ייווצר אוטומטית');
+  $('delete-project').disabled=!name||busy||Boolean(pending)||recordings.some(r=>r.project_id===selectedProject&&['transcribing','diarizing','summarizing'].includes(r.processing?.state));
 }
 $('project-search').oninput=renderProjects;
 $('project-picker').onkeydown=event=>{if(event.key==='Escape'){$('project-picker').open=false;$('project-selected').focus();}};
@@ -95,6 +97,7 @@ function renderRecordings(){
   const list=$('recording-list'),items=(trashView?trashedRecordings:recordings).filter(r=>r.project_id===selectedProject);list.replaceChildren();$('recording-count').textContent=items.length;
   $('recordings-title').textContent=trashView?'סל המחזור בפרויקט':'הקלטות בפרויקט';$('trash-toggle').textContent=trashView?'חזרה להקלטות':'סל המחזור';$('trash-toggle').setAttribute('aria-pressed',String(trashView));
   if(trashView)list.append(make('p','ההקלטות כאן מוסתרות מהארכיון ואפשר לשחזר אותן. הקבצים נשמרים בשרת ועדיין תופסים מקום.','trash-explanation'));
+  if(!selectedProject){list.append(make('p','בחרו פרויקט כדי לראות את ההקלטות וההתקדמות שלו.','empty-state'));return;}
   if(!items.length){const empty=make('div',undefined,'empty-state');empty.append(make('strong',trashView?'סל המחזור ריק':'עוד אין כאן הקלטות'),trashView?'הקלטות שתמחקו מהפרויקט יופיעו כאן.':'ההקלטה הראשונה שתעלו תופיע כאן.');list.append(empty);return;}
   for(const r of items){
     const row=make('article',undefined,'recording'),info=make('div',undefined,'recording-info');row.dataset.recordingId=r.id;row.append(make('span','≋','recording-icon'));
@@ -112,7 +115,15 @@ function renderRecordings(){
     row.append(info,actions);list.append(row);
   }
 }
-async function refresh(){const before=JSON.stringify([projects,recordings,trashedRecordings,selectedProject]);const results=await Promise.all([api('/api/projects'),api('/api/recordings'),api('/api/trash')]);projects=results[0].projects;recordings=results[1].recordings;trashedRecordings=results[2].recordings;if(!projects.some(p=>p.id===selectedProject))selectedProject=pending?.projectId||projects[0]?.id||'';if(before!==JSON.stringify([projects,recordings,trashedRecordings,selectedProject])){renderProjects();renderRecordings();}lastRefresh=Date.now();renderActivity();}
+async function refresh(){const before=JSON.stringify([projects,recordings,trashedRecordings,selectedProject]);const results=await Promise.all([api('/api/projects'),api('/api/recordings'),api('/api/trash')]);projects=results[0].projects;recordings=results[1].recordings;trashedRecordings=results[2].recordings;if(!projects.some(p=>p.id===selectedProject)){if(editing||detailBusy){detailMessage('הפרויקט אינו זמין. העריכה נשארה פתוחה; העתיקו את השינויים לפני ביטול העריכה. אפשר לשחזר דרך סל הפרויקטים.',true);}else{clearProjectDetail();selectedProject=projects.some(p=>p.id===pending?.projectId)?pending.projectId:'';}}if(before!==JSON.stringify([projects,recordings,trashedRecordings,selectedProject])){renderProjects();renderRecordings();}lastRefresh=Date.now();renderActivity();}
+function clearProjectDetail(){openedId=null;detailData=null;detailVersion++;editing=false;$('result-dialog').close();$('meeting-audio').pause();$('meeting-audio').removeAttribute('src');$('recording-detail').hidden=true;}
+let deletingProject=null;
+$('delete-project').onclick=()=>{deletingProject=projects.find(p=>p.id===selectedProject);if(!deletingProject)return;if(editing||detailBusy){$('project-action-message').textContent='סיימו את העריכה לפני מחיקת פרויקט.';return;}$('delete-project-name').textContent=deletingProject.name;$('delete-project-error').textContent='';$('delete-project-dialog').showModal();};
+$('cancel-project-delete').onclick=()=>$('delete-project-dialog').close();
+$('delete-project-form').onsubmit=async event=>{event.preventDefault();if(!deletingProject)return;const button=event.submitter;button.disabled=true;try{await api('/api/projects/'+encodeURIComponent(deletingProject.id),{method:'DELETE'});clearProjectDetail();selectedProject='';trashView=false;await refresh();$('delete-project-dialog').close();$('project-action-message').textContent='הפרויקט הועבר לסל הפרויקטים. אפשר לשחזר אותו עם ההקלטות שלו.';}catch(error){$('delete-project-error').textContent=error.message;}finally{button.disabled=false;}};
+async function renderProjectTrash(){const {projects:deleted}=await api('/api/projects/trash'),list=$('project-trash-list');list.replaceChildren();if(!deleted.length)list.append(make('p','אין פרויקטים בסל המחזור.','muted'));for(const project of deleted){const row=make('div',undefined,'project-trash-row'),restore=action('שחזור',async()=>{restore.disabled=true;try{await api('/api/projects/'+encodeURIComponent(project.id)+'/restore',{method:'POST',body:'{}'});await refresh();await renderProjectTrash();}catch(error){$('project-trash-error').textContent=error.message;restore.disabled=false;}},'secondary');restore.setAttribute('aria-label','שחזור '+project.name);row.append(make('strong',project.name),restore);list.append(row);}}
+$('open-project-trash').onclick=async()=>{$('project-trash-error').textContent='';$('project-trash-list').textContent='טוענים פרויקטים…';$('project-trash-dialog').showModal();try{await renderProjectTrash();}catch(error){$('project-trash-error').textContent=error.message;}};
+$('close-project-trash').onclick=()=>$('project-trash-dialog').close();
 function recordingNotice(text,id=null){lastDeletedId=id;$('action-notice-text').textContent=text;$('action-notice').hidden=false;$('undo-delete').hidden=!id;}
 async function trashRecording(recording){
   if(rowActions.has(recording.id))return;if(editing||detailBusy){$('recording-action-error').textContent='סיימו את העריכה או בטלו אותה לפני מחיקת הקלטה.';return;}
@@ -222,6 +233,7 @@ $('refresh').onclick=async()=>{try{await refresh();if(openedId&&!editing&&!detai
 $('upload-form').onsubmit=async e=>{
  e.preventDefault();if(busy)return;$('upload-error').textContent='';$('upload-message').textContent='';
  if(!file){$('upload-error').textContent='בחרו קובץ הקלטה כדי להתחיל';return;}
+ if(!selectedProject){$('upload-error').textContent='בחרו פרויקט לפני העלאת הקלטה';$('project-selected').focus();return;}
  if(file.size<1||file.size>settings.maxFileBytes){$('upload-error').textContent='בחרו הקלטה בגודל של עד 2GB';return;}
  if(!/\.(m4a|mp3|wav|aac|ogg|opus|webm|mp4|flac)$/i.test(file.name)){$('upload-error').textContent='בחרו קובץ שמע באחד הפורמטים שמופיעים למעלה';return;}
  controls(true);paused=false;uploadMeter=null;let wakeLock;

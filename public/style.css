@@ -152,3 +152,6 @@ html[data-theme=light]{color-scheme:light}
 @keyframes activity-pulse{to{opacity:.45}}
 @media(prefers-reduced-motion:reduce){.spinning svg,.running .ring-meter{animation:none}}
 @media(max-width:760px){.activity-board{padding:14px}.activity-heading{display:block}.activity-heading p{margin-top:5px}.activity-card{padding:14px;gap:12px;flex-wrap:wrap}.activity-actions{width:100%;flex-direction:row;padding-inline-start:68px;flex-wrap:wrap}.activity-actions button{flex:1}.activity-ring,.activity-ring svg{width:48px;height:48px}.activity-ring{flex-basis:48px}.activity-info{flex-basis:calc(100% - 60px)}.activity-info h3{font-size:17px}.activity-stages{gap:3px}.activity-stages li{font-size:12px;padding-inline:4px}.activity-actions{padding-inline-start:60px}}
+
+.project-tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}.project-tools button{min-height:44px;font-size:14px}.project-trash-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:12px 0;border-bottom:1px solid var(--line)}#project-trash-list{margin:16px 0}#project-trash-dialog>button{margin-top:16px}
+.project-feedback{font-size:14px;color:var(--muted);margin-top:10px}.project-feedback:empty{display:none}
