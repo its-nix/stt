@@ -22,9 +22,13 @@ explicit; missing credentials never silently route data elsewhere. Stable model:
   ignored `secrets/` and hidden-entry setup wizard. Preserve all existing secrets.
 - [x] Run worker/API tests, independent review and server syntax/tests. Back up
   results/SQLite; deploy code without enabling Gemini before credentials exist.
-- [ ] Hand off Google terms/key creation and hidden key entry to the user; inspect
-  project billing/credits without activating payments. Then enable provider and
-  retry the two failed summaries from checkpoints, verifying real results.
+- [x] Hand off Google terms/key creation and hidden key entry to the user. Enable
+  the provider and retry the two failed summaries from checkpoints, verifying
+  real summaries, content titles, source validation and transcript preservation.
+
+Both production jobs completed on the recovery check dated 2026-10-22 (Israel).
+See `docs/2026-10-21-summary-repair.md`. No billing change was made; account-specific
+remaining credits/quotas were not established and are not assumed from AI Pro.
 
 The API subscription is separate from the consumer chat allowance. Google AI Pro
 currently advertises monthly Cloud credits, but eligibility/redemption and API

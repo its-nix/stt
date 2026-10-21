@@ -132,3 +132,24 @@ output without reading its logs. The web terminal expired; browser permission to
 Hostinger management was declined, so a new console/user authorization is needed.
 The short result is complete; the long recording is **not repaired**. Final
 post-run audio/transcript comparison and long-summary acceptance remain pending.
+
+## Recovery after console renewal — 2026-10-22 (Israel)
+
+The renewed terminal established the long job's exact failure: all three Gemini
+attempts returned HTTP 503 on October 21 at 08:49–08:52 UTC. No citation, decoding
+or transcript failure was present in that traceback. The same saved job was
+requeued once after access was restored; the existing provider retry path handled
+an initial 503 and produced a complete structured summary on this attempt.
+The Hebrew overview was inspected in the live portal against source passages,
+including the opening discussion and dated milestones. Content-title generation
+also completed; both jobs are now `complete` with `gemini:gemini-3.8-flash`
+provenance. Both saved summaries pass the shared validator and contain no tasks.
+The live portal shows both recordings ready with content-based titles. Screenshot
+proof is held locally in ignored `docs/screenshots/gemini-summaries-ready.png`.
+These remain unapproved drafts;
+structural validity and this spot check do not establish exhaustive factual quality.
+
+Both current transcript arrays exactly match the activation backup: 157 and 705
+segments respectively. Original audio sizes match the database: 10,393,888 and
+44,936,461 bytes. No reupload, ASR rerun, provider switch, credential or billing
+change was needed. The earlier unavailable-state notes above are historical.
